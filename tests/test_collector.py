@@ -77,16 +77,22 @@ class CollectorTests(unittest.TestCase):
         }).encode()
         hsk = "hanzi,pinyin,part_of_speech,level\n你好,nǐ hǎo,代,1\n".encode("utf-8")
 
-        self.assertEqual(len(collector.parse_subtlex(subtlex)), 1)
+        self.assertEqual(
+            collector.parse_subtlex(subtlex), [{"chinese": "你好", "count": 500, "per_million": 12.5}]
+        )
         entries = collector.parse_hsk(hsk)
         self.assertEqual(entries["你好"]["hsk_level"], 1)
 
     def test_merge_is_deduplicated_and_writes_csv(self):
-        subtlex = [{"chinese": "你好", "frequency_count": 500, "frequency_per_million": 12.5, "frequency_rank": 1}]
+        subtlex = [{"chinese": "你好", "count": 500, "per_million": 12.5}]
+        sns = [{"chinese": "你好", "count": 100, "per_million": 7.5, "source": "LCCC-base"}]
         hsk = {"你好": {"chinese": "你好", "pinyin": "nǐ hǎo", "part_of_speech": "代", "hsk_level": 1}}
 
-        rows = collector.merge_entries(subtlex, hsk)
+        rows = collector.merge_entries(subtlex, sns, hsk)
         self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["frequency_count"], 600)
+        self.assertEqual(rows[0]["frequency_per_million"], 10.0)
+        self.assertIn("LCCC-base", rows[0]["sources"])
         self.assertIn("SUBTLEX-CH-WF", rows[0]["sources"])
         self.assertIn("HSK-3.0", rows[0]["sources"])
 
@@ -97,6 +103,57 @@ class CollectorTests(unittest.TestCase):
                 result = list(csv.DictReader(handle))
             self.assertEqual(result[0]["chinese"], "你好")
             self.assertEqual(result[0]["pinyin"], "nǐ hǎo")
+
+    def test_conversation_and_social_media_frequency_decide_the_order(self):
+        subtlex = [
+            {"chinese": "甲", "count": 1, "per_million": 30.0},
+            {"chinese": "乙", "count": 1, "per_million": 20.0},
+        ]
+        sns = [
+            {"chinese": "乙", "count": 1, "per_million": 20.0, "source": "LCCC-base"},
+            {"chinese": "丙", "count": 1, "per_million": 50.0, "source": "weibo_senti_100k"},
+        ]
+        hsk = {
+            word: {"chinese": word, "pinyin": "", "part_of_speech": "", "hsk_level": level}
+            for word, level in (("甲", 1), ("丁", 1), ("戊", 2))
+        }
+        rows = collector.merge_entries(subtlex, sns, hsk)
+        self.assertEqual([row["chinese"] for row in rows], ["丙", "乙", "甲", "丁", "戊"])
+        self.assertEqual([row["frequency_rank"] for row in rows], [1, 2, 3, "", ""])
+        self.assertEqual([row["conversation_priority"] for row in rows], [100, 94, 90, 0, 0])
+        self.assertEqual(rows[0]["subtitle_per_million"], "")
+
+    def test_excluded_and_unknown_words_are_dropped(self):
+        subtlex = [{"chinese": word, "count": 1, "per_million": 1.0} for word in "甲乙丙丁"]
+        hsk = {"甲": {"chinese": "甲", "pinyin": "", "part_of_speech": "", "hsk_level": 1}}
+        rows = collector.merge_entries(subtlex, [], hsk, dictionary={"乙", "丙"}, excluded={"丙"})
+        self.assertEqual({row["chinese"] for row in rows}, {"甲", "乙"})
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "excluded.txt"
+            path.write_text("# names\n甲 乙  # note\n\n丙\n", encoding="utf-8")
+            self.assertEqual(collector.read_word_list(path), {"甲", "乙", "丙"})
+
+    def test_only_reselect_deletes_rows_below_the_limit(self):
+        candidates = [
+            {"chinese": word, "frequency_rank": rank, "conversation_priority": 100 - rank}
+            for rank, word in enumerate("甲乙丙", start=1)
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "out.csv"
+            for reselect, expected in ((False, ["乙", "丙"]), (True, ["甲", "乙"])):
+                collector.write_csv(output, [
+                    {"chinese": "丙", "japanese_meaning": "三"}, {"chinese": "乙", "japanese_meaning": "二"},
+                ])
+                with patch.object(collector, "download", return_value=b""), \
+                     patch.object(collector, "parse_subtlex", return_value=[]), \
+                     patch.object(collector, "parse_hsk", return_value={}), \
+                     patch.object(collector, "parse_cedict", return_value={}), \
+                     patch.object(collector, "merge_entries", return_value=candidates):
+                    collector.collect(2, output, reselect)
+                rows = collector.read_existing_rows(output)
+                self.assertEqual([row["chinese"] for row in rows], expected)
+                self.assertEqual({row["chinese"]: row["japanese_meaning"] for row in rows}["乙"], "二")
 
     def test_limit_rejects_zero(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -190,6 +247,12 @@ class CollectorTests(unittest.TestCase):
             result = collector.enrich_row({"chinese": "懂"}, cedict)
         self.assertEqual(result["japanese_meaning"], "理解する")
         self.assertEqual(result["other_meanings"], "知る")
+
+    def test_translation_quota_warning_is_not_a_meaning(self):
+        payload = {"responseData": {"translatedText": "MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS"}}
+        response = io.BytesIO(json.dumps(payload).encode())
+        with patch("urllib.request.urlopen", return_value=response):
+            self.assertEqual(collector.translate_to_japanese("to die"), "")
 
     def test_enrich_limit_keeps_remaining_rows_and_records_licenses(self):
         with tempfile.TemporaryDirectory() as directory:

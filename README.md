@@ -1,10 +1,11 @@
 # Chinese Flashcard Vocabulary Collector
 
 This project contains an early, specification-driven data collector for a
-Chinese flashcard application. It downloads two public datasets and produces a
-de-duplicated CSV:
+Chinese flashcard application. It chooses the words used most in conversation and on
+social media, and produces a de-duplicated CSV from these datasets:
 
 - `SUBTLEX-CH-WF` subtitle word frequencies
+- Weibo word frequencies, included as `data/sns_frequency.csv`
 - New HSK 3.0 vocabulary with pinyin and level metadata
 
 ## Usage
@@ -15,6 +16,11 @@ python scripts/collect_vocabulary.py --limit 5000
 
 The output is written to `data/chinese_vocabulary.csv`. Source metadata is
 written to `data/sources.json`.
+
+A run keeps every existing entry. Add `--reselect` to choose the entries again, which
+deletes those that no longer rank within the limit. List words that should never become
+cards in `data/excluded_words.txt`, and useful words that the dictionaries lack in
+`data/extra_words.txt`.
 
 To add Japanese meanings and examples, install dependencies and run enrichment:
 
@@ -32,6 +38,22 @@ python scripts/collect_vocabulary.py --enrich-only --output data/chinese_vocabul
 Enrichment uses CC-CEDICT meanings, MyMemory English-to-Japanese translation,
 Tatoeba Chinese-Japanese sentences, and `pypinyin`. Generated fields are
 pipe-separated when one entry has multiple examples or meanings.
+
+MyMemory has a small daily quota and translates single words poorly, so all 5,000
+current meanings were written by Claude in Claude Code sessions instead and have not been
+checked by a native speaker. Claude also wrote the examples of 1,021 entries that had no
+suitable Tatoeba sentence. All other examples come from Tatoeba. `data/sources.json` lists the sources.
+
+### Rebuilding the social media frequencies
+
+This is only needed to change the corpora. Download `lccc_base_train.jsonl.gz` from
+[LCCC](https://huggingface.co/datasets/silver/lccc) and `weibo_senti_100k.csv` from
+[weibo_senti_100k](https://huggingface.co/datasets/dirtycomputer/weibo_senti_100k), then run:
+
+```powershell
+python -m pip install jieba
+python scripts/build_sns_frequency.py lccc_base_train.jsonl.gz weibo_senti_100k.csv --jobs 8
+```
 
 ### Correcting reported meanings
 

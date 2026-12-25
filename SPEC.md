@@ -2,19 +2,24 @@
 
 ## Purpose
 
-Collect commonly used Simplified Chinese words, idioms, and phrases for a future
-Chinese flashcard application.
+Collect Simplified Chinese words, idioms, and phrases for a Chinese flashcard
+application, giving priority to those used most in conversation and on social media.
 
 ## Data sources
 
 1. **SUBTLEX-CH-WF**: word frequency from a Chinese subtitle corpus.
-2. **New HSK 3.0 vocabulary**: a learning-oriented list containing Chinese text,
+2. **Social media word frequency** (`data/sns_frequency.csv`): counted from Weibo
+   conversations (LCCC-base) by `scripts/build_sns_frequency.py`. LCCC-base leaves out every
+   conversation that contains a word on its block list, such as 微信 or 点赞. Words that
+   are therefore missing are counted from Weibo posts (`weibo_senti_100k`) instead, and
+   the `source` column says which corpus was used.
+3. **New HSK 3.0 vocabulary**: a learning-oriented list containing Chinese text,
    pinyin, part of speech, and HSK level.
 
-The first source strongly favors expressions used in spoken or conversational
-media. The second source identifies useful educational vocabulary and provides
-pinyin and grammar metadata. Neither source alone is assumed to prove
-"conversational use"; source and metadata are always retained.
+The first source stands for spoken conversation and the second for social media. Together
+they decide which words are chosen and in what order. HSK provides pinyin and grammar
+metadata and only breaks ties. The corpora predate 2021, so newer slang is missing.
+Source and metadata are always retained.
 
 ## Output
 
@@ -22,6 +27,11 @@ The script writes CSV files under `data/`:
 
 - `chinese_vocabulary.csv`: final de-duplicated collection
 - `sources.json`: source URLs and collection metadata
+- `sns_frequency.csv`: social media word frequencies, an input built separately
+- `excluded_words.txt`: hand-kept list of frequent words that make poor cards, such as
+  personal names, word fragments, and slurs
+- `extra_words.txt`: hand-kept list of words that make good cards although neither HSK nor
+  CC-CEDICT lists them, such as 很多
 - `corrections.json`: meaning corrections taken from reports, created with the first one
 
 The final CSV has these columns:
@@ -29,13 +39,15 @@ The final CSV has these columns:
 | Column | Type | Description |
 |---|---|---|
 | `chinese` | string | Simplified Chinese expression |
-| `pinyin` | string | Pinyin when available from HSK |
+| `pinyin` | string | Pinyin from HSK when available, otherwise based on `pypinyin` |
 | `part_of_speech` | string | Comma-separated labels when available |
 | `hsk_level` | integer, optional | HSK 3.0 level |
-| `frequency_count` | integer, optional | Occurrences in SUBTLEX-CH |
-| `frequency_per_million` | float, optional | Occurrences per million words |
-| `frequency_rank` | integer, optional | Rank in the SUBTLEX-CH word list |
-| `conversation_priority` | integer | 0-100 score for conversational/card priority |
+| `frequency_count` | integer, optional | Occurrences in the subtitle and social media corpora together |
+| `frequency_per_million` | float, optional | Average of `subtitle_per_million` and `sns_per_million`; a missing value counts as 0 |
+| `frequency_rank` | integer, optional | Rank by `frequency_per_million` among all candidates |
+| `subtitle_per_million` | float, optional | Occurrences per million words in SUBTLEX-CH |
+| `sns_per_million` | float, optional | Occurrences per million words on social media |
+| `conversation_priority` | integer | 0-100 score from `frequency_rank`: `100 - 20 * log10(rank)`, or 0 without a frequency |
 | `sources` | string | Pipe-separated source names |
 | `japanese_meaning` | string | Japanese translation of the primary dictionary meaning |
 | `examples` | string | One or more Chinese example sentences |
@@ -58,12 +70,17 @@ primary meaning or its example sentences.
 - De-duplicate by exact Chinese text.
 - Prefer HSK pinyin and part-of-speech metadata when the text appears in both sources.
 - Rank output by conversational priority, then HSK level, then frequency rank.
+- Drop words listed in `excluded_words.txt`, and words found in none of HSK, CC-CEDICT,
+  and `extra_words.txt`.
 - Never claim an expression is "most common" when only a rank or source list is known.
 - Set a finite timeout and return a clear error if a source is unavailable.
 - Use a cache under `data/cache/` so repeat runs do not download unchanged files.
 - Preserve source URLs and license fields for future provenance review.
 - Rebuilding never deletes existing rows or enriched fields. New rows are added only
-  while the file holds fewer than `--limit` rows.
+  while the file holds fewer than `--limit` rows. Frequency fields, priority, and sources
+  are refreshed on every run.
+- With `--reselect`, the entries are chosen again: existing rows that rank below `--limit`
+  are deleted, and the remaining rows keep their enriched fields.
 - With `--enrich-only`, `--limit` restricts how many rows are enriched; the remaining
   rows are kept unchanged. Without `--limit`, every row is enriched.
 
@@ -84,6 +101,7 @@ primary meaning or its example sentences.
 
 ```text
 python scripts/collect_vocabulary.py [--limit 5000] [--output data/chinese_vocabulary.csv]
+python scripts/collect_vocabulary.py --limit 5000 --reselect
 python scripts/collect_vocabulary.py --limit 5000 --enrich
 python scripts/collect_vocabulary.py --enrich-only --output data/chinese_vocabulary.csv
 ```

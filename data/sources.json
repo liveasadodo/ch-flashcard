@@ -32,7 +32,25 @@
       "url": "https://api.mymemory.translated.net/get",
       "domain": "Japanese translation",
       "license": "Not specified by the source; review before redistribution"
+    },
+    {
+      "name": "Claude",
+      "url": "https://claude.com/claude-code",
+      "domain": "Japanese translation and example sentences",
+      "license": "Glosses written with reference to CC-CEDICT senses (CC BY-SA 4.0)"
+    },
+    {
+      "name": "LCCC-base",
+      "url": "https://huggingface.co/datasets/silver/lccc",
+      "domain": "social media conversation",
+      "license": "MIT"
+    },
+    {
+      "name": "weibo_senti_100k",
+      "url": "https://huggingface.co/datasets/dirtycomputer/weibo_senti_100k",
+      "domain": "social media posts",
+      "license": "Not specified by the source; review before redistribution"
     }
   ],
-  "row_count": 1949
+  "row_count": 5000
 }

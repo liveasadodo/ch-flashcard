@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import io
 import json
+import math
 import re
 import sys
 import time
@@ -15,7 +16,7 @@ import urllib.parse
 import urllib.request
 import unicodedata
 from pathlib import Path
-from typing import Iterable
+from typing import Container, Iterable
 
 from meaning_reports import process_reports
 
@@ -26,11 +27,29 @@ CEDICT_URL = "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdb
 TATOEBA_URL = "https://tatoeba.org/en/api_v0/search"
 MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+# Built from Weibo conversations by build_sns_frequency.py.
+SNS_FREQUENCY_PATH = DATA_DIR / "sns_frequency.csv"
+# Words that are frequent but make poor cards, such as personal names and word fragments.
+EXCLUDED_WORDS_PATH = DATA_DIR / "excluded_words.txt"
+# Words that make good cards although neither HSK nor CC-CEDICT lists them.
+EXTRA_WORDS_PATH = DATA_DIR / "extra_words.txt"
+
 DEFAULT_LIMIT = 5000
 
 UNSPECIFIED_LICENSE = "Not specified by the source; review before redistribution"
 SOURCES = {
     "SUBTLEX-CH-WF": {"url": SUBTLEX_URL, "domain": "subtitle", "license": UNSPECIFIED_LICENSE},
+    "LCCC-base": {
+        "url": "https://huggingface.co/datasets/silver/lccc",
+        "domain": "social media conversation",
+        "license": "MIT",
+    },
+    "weibo_senti_100k": {
+        "url": "https://huggingface.co/datasets/dirtycomputer/weibo_senti_100k",
+        "domain": "social media posts",
+        "license": UNSPECIFIED_LICENSE,
+    },
     "HSK-3.0": {
         "url": HSK_URL,
         "domain": "education",
@@ -39,6 +58,11 @@ SOURCES = {
     "CC-CEDICT": {"url": CEDICT_URL, "domain": "dictionary", "license": "CC BY-SA 4.0"},
     "Tatoeba": {"url": TATOEBA_URL, "domain": "examples", "license": "CC BY 2.0 FR"},
     "MyMemory": {"url": MYMEMORY_URL, "domain": "Japanese translation", "license": UNSPECIFIED_LICENSE},
+    "Claude": {
+        "url": "https://claude.com/claude-code",
+        "domain": "Japanese translation and example sentences",
+        "license": "Glosses written with reference to CC-CEDICT senses (CC BY-SA 4.0)",
+    },
 }
 
 FIELDNAMES = [
@@ -49,6 +73,8 @@ FIELDNAMES = [
     "frequency_count",
     "frequency_per_million",
     "frequency_rank",
+    "subtitle_per_million",
+    "sns_per_million",
     "conversation_priority",
     "sources",
     "japanese_meaning",
@@ -60,6 +86,18 @@ FIELDNAMES = [
     "other_meaning_example_pinyin",
     "other_meaning_example_japanese",
 ]
+
+
+# Fields that always follow the current sources.
+STATISTICS = {
+    "frequency_count",
+    "frequency_per_million",
+    "frequency_rank",
+    "subtitle_per_million",
+    "sns_per_million",
+    "conversation_priority",
+    "sources",
+}
 
 
 class CollectionError(Exception):
@@ -107,7 +145,7 @@ def parse_subtlex(payload: bytes) -> list[dict]:
         raise CollectionError("SUBTLEX JSON does not contain a data array")
 
     parsed = []
-    for rank, row in enumerate(rows, start=1):
+    for row in rows:
         if not isinstance(row, dict):
             continue
         word = normalize(row.get("Word", ""))
@@ -118,13 +156,30 @@ def parse_subtlex(payload: bytes) -> list[dict]:
             per_million = float(row.get("W/million", 0))
         except (TypeError, ValueError):
             continue
-        parsed.append({
-            "chinese": word,
-            "frequency_count": count,
-            "frequency_per_million": per_million,
-            "frequency_rank": rank,
-        })
+        parsed.append({"chinese": word, "count": count, "per_million": per_million})
     return parsed
+
+
+def read_sns_frequency(path: Path = SNS_FREQUENCY_PATH) -> list[dict]:
+    if not path.is_file():
+        raise InputError(f"Social media frequency table not found: {path}")
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return [
+            {
+                "chinese": row["chinese"],
+                "count": int(row["count"]),
+                "per_million": float(row["per_million"]),
+                "source": row["source"],
+            }
+            for row in csv.DictReader(handle)
+        ]
+
+
+def read_word_list(path: Path) -> set[str]:
+    if not path.is_file():
+        return set()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {word for line in lines for word in line.split("#")[0].split()}
 
 
 def parse_hsk(payload: bytes) -> dict[str, dict]:
@@ -153,52 +208,59 @@ def parse_hsk(payload: bytes) -> dict[str, dict]:
     return entries
 
 
-def conversation_priority(hsk_level: int | None, frequency_rank: int | None) -> int:
-    score = 35
-    if hsk_level is not None:
-        score += max(0, 20 - hsk_level * 2)
-    if frequency_rank is not None:
-        if frequency_rank <= 100:
-            score += 45
-        elif frequency_rank <= 500:
-            score += 35
-        elif frequency_rank <= 2000:
-            score += 25
-        elif frequency_rank <= 10000:
-            score += 15
-    if hsk_level is not None and frequency_rank is not None:
-        score += 5
-    return min(100, score)
+def conversation_priority(frequency_rank: int | None) -> int:
+    """Score 100 for the most frequent word, falling evenly each time the rank multiplies."""
+    if frequency_rank is None:
+        return 0
+    return max(0, round(100 - 20 * math.log10(frequency_rank)))
 
 
-def merge_entries(subtlex: Iterable[dict], hsk: dict[str, dict]) -> list[dict]:
+def merge_entries(
+    subtlex: Iterable[dict],
+    sns: Iterable[dict],
+    hsk: dict[str, dict],
+    dictionary: Container[str] | None = None,
+    excluded: Container[str] = frozenset(),
+) -> list[dict]:
+    """Rank words by their average frequency in subtitles and in social media conversations.
+
+    With a dictionary, words found neither there nor in HSK are dropped: word segmentation
+    also yields names and fragments.
+    """
     merged: dict[str, dict] = {}
-
-    for row in subtlex:
-        chinese = row["chinese"]
-        merged[chinese] = dict(row)
-        merged[chinese]["sources"] = "SUBTLEX-CH-WF"
+    for field, rows in (("sns_per_million", sns), ("subtitle_per_million", subtlex)):
+        for row in rows:
+            entry = merged.setdefault(row["chinese"], {
+                "chinese": row["chinese"], "frequency_count": 0, "sources": [],
+            })
+            entry["frequency_count"] += row["count"]
+            entry[field] = row["per_million"]
+            entry["sources"].append(row.get("source", "SUBTLEX-CH-WF"))
 
     for chinese, hsk_row in hsk.items():
-        if chinese in merged:
-            merged[chinese].update(hsk_row)
-            merged[chinese]["sources"] = "HSK-3.0|SUBTLEX-CH-WF"
-        else:
-            merged[chinese] = dict(hsk_row)
-            merged[chinese]["sources"] = "HSK-3.0"
+        entry = merged.setdefault(chinese, {"chinese": chinese, "sources": []})
+        entry.update(hsk_row)
+        entry["sources"].append("HSK-3.0")
 
-    for row in merged.values():
-        row.setdefault("pinyin", "")
-        row.setdefault("part_of_speech", "")
-        row.setdefault("hsk_level", "")
-        row.setdefault("frequency_count", "")
-        row.setdefault("frequency_per_million", "")
-        row.setdefault("frequency_rank", "")
-        rank = row["frequency_rank"] if row["frequency_rank"] != "" else None
-        level = row["hsk_level"] if row["hsk_level"] != "" else None
-        row["conversation_priority"] = conversation_priority(level, rank)
+    entries = [
+        entry for chinese, entry in merged.items()
+        if chinese not in excluded and (dictionary is None or chinese in hsk or chinese in dictionary)
+    ]
+    for entry in entries:
+        entry["sources"] = "|".join(sorted(entry["sources"]))
+        for field in FIELDNAMES[:FIELDNAMES.index("sources")]:
+            entry.setdefault(field, "")
+        if entry["frequency_count"] != "":
+            total = (entry["subtitle_per_million"] or 0) + (entry["sns_per_million"] or 0)
+            entry["frequency_per_million"] = round(total / 2, 2)
 
-    return sorted(merged.values(), key=ranking_key)
+    ranked = [entry for entry in entries if entry["frequency_count"] != ""]
+    ranked.sort(key=lambda entry: (-entry["frequency_per_million"], entry["chinese"]))
+    for rank, entry in enumerate(ranked, start=1):
+        entry["frequency_rank"] = rank
+    for entry in entries:
+        entry["conversation_priority"] = conversation_priority(entry["frequency_rank"] or None)
+    return sorted(entries, key=ranking_key)
 
 
 def ranking_key(row: dict) -> tuple[int, int, int, str]:
@@ -258,7 +320,10 @@ def read_existing_rows(path: Path) -> list[dict]:
 def merge_existing_rows(
     existing: list[dict], collected: list[dict], limit: int | None = None
 ) -> list[dict]:
-    """Fill blanks in existing rows and add new rows while fewer than limit are present."""
+    """Update existing rows and add new rows while fewer than limit are present.
+
+    Source statistics are refreshed; any other field is only filled in when it is blank.
+    """
     merged = [dict(row) for row in existing]
     existing_by_text = {
         normalize(row.get("chinese", "")): row
@@ -271,7 +336,7 @@ def merge_existing_rows(
         if chinese in existing_by_text:
             old_row = existing_by_text[chinese]
             for field, value in new_row.items():
-                if not normalize(old_row.get(field, "")) and normalize(value):
+                if field in STATISTICS or (not normalize(old_row.get(field, "")) and normalize(value)):
                     old_row[field] = value
         elif limit is None or len(merged) < limit:
             existing_by_text[chinese] = dict(new_row)
@@ -320,6 +385,9 @@ def translate_to_japanese(text: str, timeout: int = 20) -> str:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             document = json.loads(response.read().decode("utf-8"))
         translated = document.get("responseData", {}).get("translatedText", "")
+        # The service reports an exhausted quota in place of the translation.
+        if translated.upper().startswith("MYMEMORY WARNING"):
+            return ""
         return normalize(translated)
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError):
         return ""
@@ -457,7 +525,7 @@ def enrich_csv(input_path: Path, output_path: Path, limit: int | None = None) ->
     return enriched_count
 
 
-def collect(limit: int, output: Path) -> int:
+def collect(limit: int, output: Path, reselect: bool = False) -> int:
     if limit < 1:
         raise InputError("--limit must be at least 1")
 
@@ -465,13 +533,32 @@ def collect(limit: int, output: Path) -> int:
     subtlex_payload = download(SUBTLEX_URL, cache_dir / "subtlex-ch-wf.json")
     hsk_payload = download(HSK_URL, cache_dir / "hsk-3.0-all.csv")
 
-    collected = merge_entries(parse_subtlex(subtlex_payload), parse_hsk(hsk_payload))
-    rows = merge_existing_rows(read_existing_rows(output), collected, limit)
+    cedict_payload = download(CEDICT_URL, cache_dir / "cedict.txt.gz")
+
+    collected = merge_entries(
+        parse_subtlex(subtlex_payload),
+        read_sns_frequency(),
+        parse_hsk(hsk_payload),
+        parse_cedict(cedict_payload).keys() | read_word_list(EXTRA_WORDS_PATH),
+        read_word_list(EXCLUDED_WORDS_PATH),
+    )
+    existing = read_existing_rows(output)
+    if reselect:
+        selected = {row["chinese"] for row in collected[:limit]}
+        existing = [row for row in existing if row["chinese"] in selected]
+    rows = merge_existing_rows(existing, collected, limit)
     rows.sort(key=ranking_key)
     write_csv(output, rows)
     update_metadata(
         output.parent / "sources.json",
-        {"SUBTLEX-CH-WF": sha256(subtlex_payload), "HSK-3.0": sha256(hsk_payload)},
+        {
+            "SUBTLEX-CH-WF": sha256(subtlex_payload),
+            # Both are counted once by build_sns_frequency.py, not downloaded here.
+            "LCCC-base": None,
+            "weibo_senti_100k": None,
+            "HSK-3.0": sha256(hsk_payload),
+            "CC-CEDICT": sha256(cedict_payload),
+        },
         len(rows),
     )
     return len(rows)
@@ -504,6 +591,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = ArgumentParser(description="Collect Chinese flashcard vocabulary")
     parser.add_argument("--limit", type=int, help=f"Number of entries (default: {DEFAULT_LIMIT})")
     parser.add_argument("--output", type=Path, default=Path("data/chinese_vocabulary.csv"))
+    parser.add_argument(
+        "--reselect",
+        action="store_true",
+        help="Choose the entries again: delete existing rows that rank below --limit",
+    )
     parser.add_argument("--enrich", action="store_true", help="Add Japanese meanings and Chinese/Japanese examples")
     parser.add_argument(
         "--enrich-only",
@@ -529,7 +621,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.no_reports:
                 apply_reports(args.output)
             return 0
-        count = collect(DEFAULT_LIMIT if args.limit is None else args.limit, args.output)
+        count = collect(DEFAULT_LIMIT if args.limit is None else args.limit, args.output, args.reselect)
         if args.enrich:
             enriched = enrich_csv(args.output, args.output)
             print(f"Enriched {enriched} entries")

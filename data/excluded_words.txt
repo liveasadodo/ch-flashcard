@@ -1,0 +1,22 @@
+# Words that the collector never selects, although they are frequent. Separate words with spaces.
+
+# Personal names and characters mostly seen inside them
+杰克 约翰 汤姆 查理 乔治 麦克 弗兰克 比尔 卡尔 彼得 玛丽 丹尼 大卫 克莱尔 尼克 周杰伦 福尔摩斯 安娜
+李 杨 陈 刘 许 胡 林 丁 杜 诺 奥 欧 昂 妮 伊 迪 丽 丹 艾 韬 薇 幂 灏 昕 蕾 泰 普 森
+斯 尔 罗 尼 萨 莱 蒂 巴 洛 乔 兰 瑞 杰
+
+# Minor place names and brands
+迈阿密 芝加哥 加州 西德 美的 华为 国安 西江 爱琴海 香格里拉 名古屋 旧金山 新浪 新浪微博 海航 朝阳区 中关村 首都机场 中国好声音 盛大 希尔顿
+
+# Characters that are normally part of a longer word
+易 明 木 休 纹 体 工 司 史 私 恋 言 婚 夫 模 音 喜 遇 客 掌 沙 礼 仙 异 档 职 衣 蛙 术 校 院 世 失 现
+欲 纳 论 骨 军 价 影 士 镜 裤 博 侠 容 石 检 粑 什 般 趣 获 余
+
+# Fragments and noise from word segmentation
+我会 回事 神像 提要 哈哈笑 烊 嘎 嘎嘎 啾 啰 笑星 满堂彩 开讲 舌尖 战地 品鉴 伐 曰
+
+# Traditional or variant spellings
+回覆 於 麽 著 馀
+
+# Slurs and sexual terms
+婊子 妓女 做爱 强奸 撸 艹 裸 处女 脱光 高潮

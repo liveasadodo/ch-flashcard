@@ -1,0 +1,7 @@
+# Frequent words that become cards although neither HSK nor CC-CEDICT lists them.
+# build_sns_frequency.py also counts each of them as one word.
+很多 来说 不客气 不敢 这次 没人 睡不着 看不到 任何人 不太 您好 我爱你
+咋办 咋样 啥时候 啥意思 小伙伴 一整天 这么久 其他人 同一个 小姑娘 小家伙 这辈子
+脸上 手上 床上 一段时间 节日快乐 新年好 那就好 还行 好消息 可不可以 喝水 玩游戏
+看电视 昨天晚上 听歌 不信 试试 想想 听听 问问 聊聊 尝尝 很久 很快
+很少 太多 更好 注意安全 这时候 前两天 开开心心 高三 木有 两个
