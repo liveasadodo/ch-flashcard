@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#c94b37">
+  <title>中国語フラッシュカード</title>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">CHINESE FLASHCARDS</p>
+        <h1>中国語を覚える</h1>
+      </div>
+      <section class="study-controls-inline" aria-label="カードフィルター">
+        <label class="search-field">
+          <span>検索</span>
+          <input id="search-input-inline" type="search" placeholder="中国語・ピンイン・意味・例文">
+        </label>
+        <label class="level-field">
+          <span>HSKレベル</span>
+          <select id="level-select-inline">
+            <option value="">すべて</option>
+          </select>
+        </label>
+      </section>
+      <div class="header-actions">
+        <button id="shuffle-button" class="icon-button" type="button" title="シャッフル">シャッフル</button>
+        <button id="reset-button" class="icon-button" type="button" title="学習状態をリセット">リセット</button>
+      </div>
+    </header>
+    <main>
+      <section class="progress-area" aria-label="学習状況">
+        <div class="progress-meta">
+          <span id="position-label">0 / 0</span>
+          <span id="progress-label">習得 0</span>
+        </div>
+        <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+      </section>
+
+      <section id="empty-state" class="empty-state" hidden>
+        <h2>カードがありません</h2>
+        <p>検索語またはHSKレベルを変更してください。</p>
+      </section>
+
+      <article id="card" class="card" tabindex="0" aria-live="polite">
+        <div id="card-front" class="card-front">
+          <h2 id="card-chinese" class="card-chinese"></h2>
+          <div id="front-examples-block" class="front-examples" hidden>
+            <p class="section-label">例文</p>
+            <div id="front-examples"></div>
+          </div>
+          <p class="tap-hint">スペースキーで答えを表示</p>
+        </div>
+
+        <div id="card-back" class="card-back" hidden>
+          <div class="back-vocabulary">
+            <p id="card-back-chinese" class="back-chinese"></p>
+          </div>
+
+          <div class="pinyin-block">
+            <p class="section-label">読み方</p>
+            <p id="card-pinyin" class="card-pinyin-back"></p>
+          </div>
+
+          <div class="meaning-block">
+            <p class="section-label">意味</p>
+            <p id="card-meaning" class="meaning"></p>
+          </div>
+
+          <div id="other-meaning-block" class="meaning-block" hidden>
+            <p class="section-label">その他の意味</p>
+            <p id="card-other-meaning" class="meaning"></p>
+          </div>
+
+          <div id="examples-block" class="examples-block" hidden>
+            <p class="section-label">例文</p>
+            <div id="card-examples"></div>
+          </div>
+
+          <div id="other-examples-block" class="examples-block" hidden>
+            <p class="section-label">その他の意味の例文</p>
+            <div id="card-other-examples"></div>
+          </div>
+        </div>
+      </article>
+
+      <nav class="card-navigation" aria-label="カード操作">
+        <button id="previous-button" class="nav-button" type="button">← 前へ</button>
+        <button id="reveal-button" class="reveal-button" type="button">答えを見る</button>
+        <button id="known-button" class="nav-button known-button" data-rating="known" type="button" disabled>覚えた</button>
+        <button id="next-button" class="nav-button" type="button">次へ →</button>
+      </nav>
+    </main>
+  </div>
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+  <script src="./app-data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

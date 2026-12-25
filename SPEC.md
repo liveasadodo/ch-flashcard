@@ -1,0 +1,125 @@
+# Chinese Flashcard Vocabulary Collection
+
+## Purpose
+
+Collect commonly used Simplified Chinese words, idioms, and phrases for a future
+Chinese flashcard application.
+
+## Data sources
+
+1. **SUBTLEX-CH-WF**: word frequency from a Chinese subtitle corpus.
+2. **New HSK 3.0 vocabulary**: a learning-oriented list containing Chinese text,
+   pinyin, part of speech, and HSK level.
+
+The first source strongly favors expressions used in spoken or conversational
+media. The second source identifies useful educational vocabulary and provides
+pinyin and grammar metadata. Neither source alone is assumed to prove
+"conversational use"; source and metadata are always retained.
+
+## Output
+
+The script writes CSV files under `data/`:
+
+- `chinese_vocabulary.csv`: final de-duplicated collection
+- `sources.json`: source URLs and collection metadata
+
+The final CSV has these columns:
+
+| Column | Type | Description |
+|---|---|---|
+| `chinese` | string | Simplified Chinese expression |
+| `pinyin` | string | Pinyin when available from HSK |
+| `part_of_speech` | string | Comma-separated labels when available |
+| `hsk_level` | integer, optional | HSK 3.0 level |
+| `frequency_count` | integer, optional | Occurrences in SUBTLEX-CH |
+| `frequency_per_million` | float, optional | Occurrences per million words |
+| `frequency_rank` | integer, optional | Rank in the SUBTLEX-CH word list |
+| `conversation_priority` | integer | 0-100 score for conversational/card priority |
+| `sources` | string | Pipe-separated source names |
+| `japanese_meaning` | string | Japanese translation of the primary dictionary meaning |
+| `examples` | string | One or more Chinese example sentences |
+| `example_pinyin` | string | Pinyin for each example, in the same order |
+| `example_japanese` | string | Japanese translation of each example |
+| `other_meanings` | string | Japanese translations of additional meanings |
+| `other_meaning_examples` | string | Example sentences associated with additional meanings |
+| `other_meaning_example_pinyin` | string | Pinyin for additional-meaning examples |
+| `other_meaning_example_japanese` | string | Japanese translations of additional-meaning examples |
+
+When no additional dictionary meaning exists, `other_meanings` and all
+`other_meaning_*` columns are left blank. These columns must not reuse the
+primary meaning or its example sentences.
+
+## Collection rules
+
+- Download sources over HTTPS.
+- Normalize Unicode with NFC.
+- Remove empty entries, whitespace, and rows containing no Chinese characters.
+- De-duplicate by exact Chinese text.
+- Prefer HSK pinyin and part-of-speech metadata when the text appears in both sources.
+- Rank output by conversational priority, then HSK level, then frequency rank.
+- Never claim an expression is "most common" when only a rank or source list is known.
+- Set a finite timeout and return a clear error if a source is unavailable.
+- Use a cache under `data/cache/` so repeat runs do not download unchanged files.
+- Preserve source URLs and license fields for future provenance review.
+
+## Command-line interface
+
+```text
+python scripts/collect_vocabulary.py [--limit 5000] [--output data/chinese_vocabulary.csv]
+python scripts/collect_vocabulary.py --limit 5000 --enrich
+python scripts/collect_vocabulary.py --enrich-only --output data/chinese_vocabulary.csv
+```
+
+Defaults to 5000 entries.
+
+Exit codes:
+
+- `0`: collection succeeded
+- `1`: configuration or input error
+- `2`: network or source download failure
+
+# Flashcard Web App
+
+## Purpose
+
+Provide a browser-based study interface for `data/chinese_vocabulary.csv`.
+
+## Functional requirements
+
+- Load all CSV rows at startup and ignore rows with no `chinese` value.
+- Show one vocabulary card at a time.
+- Card front: Simplified Chinese vocabulary and Chinese example sentences only.
+- Card front must not show pinyin, Japanese meaning, HSK level, or Japanese translations.
+- Card back: pinyin, Japanese meaning, part of speech, HSK level, and primary examples.
+- Card back primary examples include Chinese text, pinyin, and Japanese translation.
+- Every primary example shown on the front must also be shown on the back.
+- Card back includes the original vocabulary text and at least its primary example sentence.
+- Revealing the answer hides the card front and adjusts the card height to the viewport.
+- Front and back cards have the same fixed height.
+- Card height uses available viewport height and is expanded without changing front/back alignment.
+- Search and HSK controls share the header row on desktop.
+- Back-side information uses compact, prioritized layout and must not require page scrolling.
+- Back-side content is fitted within the card without an internal scrollbar.
+- Back-side sections use the full card width and are stacked vertically.
+- If `other_meanings` exists, show additional meanings.
+- If additional-meaning example fields exist, show them; otherwise omit the section.
+- Search Chinese, pinyin, Japanese meaning, or example text.
+- Filter by HSK level.
+- Support previous, next, shuffle, and reset actions.
+- Mark cards as "known"; persist the status in `localStorage`.
+- A card marked known is hidden until its review interval expires.
+- Review intervals start at 3 days and double after every known rating:
+  3, 6, 12, 24, 48, and so on.
+- Show card position and learning progress.
+- Support keyboard shortcuts: Space to reveal, left/right to navigate, 3 to mark as known.
+- Preserve progress and the selected HSK filter after a browser reload.
+- Work with no server-side backend and no build step.
+- The app must open directly through `file://` without fetching CSV or other HTTP resources.
+
+## Non-functional requirements
+
+- The app must run from a static HTTP server or directly by opening `index.html`.
+- CSV and app assets must use UTF-8.
+- Cards must remain readable on desktop and mobile.
+- Missing optional fields must render as an omitted section, never as "undefined".
+- Unknown CSV values must not execute HTML.
