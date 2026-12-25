@@ -15,6 +15,7 @@ const elements = {
   cardLevel: document.querySelector("#card-level"),
   pinyinBlock: document.querySelector("#pinyin-block"),
   pinyin: document.querySelector("#card-pinyin"),
+  speakWord: document.querySelector("#speak-word"),
   frontExamplesBlock: document.querySelector("#front-examples-block"),
   frontExamples: document.querySelector("#front-examples"),
   back: document.querySelector("#card-back"),
@@ -40,6 +41,10 @@ let filtered = [];
 let currentIndex = 0;
 let revealed = false;
 let state = loadState();
+
+const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+// Kept in a variable because some browsers drop events of a garbage-collected utterance.
+let currentSpeech = null;
 
 function loadState() {
   try {
@@ -98,6 +103,61 @@ function announce(message) {
   window.setTimeout(() => elements.status.classList.remove("visible"), 1600);
 }
 
+function stopSpeech() {
+  if (!currentSpeech) return;
+  currentSpeech.button.classList.remove("is-speaking");
+  currentSpeech = null;
+  window.speechSynthesis.cancel();
+}
+
+function findMandarinVoice(voices) {
+  // Android reports "zh_CN" where other platforms report "zh-CN".
+  const mandarin = voices.filter((voice) => /^(zh|cmn)([-_](Hans|CN)|$)/i.test(voice.lang));
+  return mandarin.find((voice) => voice.localService) || mandarin[0];
+}
+
+function speak(text, button) {
+  const wasSpeaking = currentSpeech?.button === button;
+  stopSpeech();
+  if (wasSpeaking) return;
+
+  const voices = window.speechSynthesis.getVoices();
+  const voice = findMandarinVoice(voices);
+  // Another language's voice would teach a wrong pronunciation, so do not fall back to it.
+  // An empty list only means that the browser has not loaded its voices yet.
+  if (voices.length && !voice) {
+    announce("中国語の音声がこの端末にありません");
+    return;
+  }
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "zh-CN";
+  utterance.rate = 0.85;
+  if (voice) utterance.voice = voice;
+  const speech = { utterance, button };
+  const finish = () => {
+    if (currentSpeech !== speech) return false;
+    button.classList.remove("is-speaking");
+    currentSpeech = null;
+    return true;
+  };
+  utterance.onend = finish;
+  utterance.onerror = () => {
+    if (finish()) announce("音声を再生できませんでした");
+  };
+  currentSpeech = speech;
+  button.classList.add("is-speaking");
+  window.speechSynthesis.speak(utterance);
+}
+
+function createSpeakButton(text) {
+  const button = elements.speakWord.cloneNode(true);
+  button.removeAttribute("id");
+  button.setAttribute("aria-label", `「${text}」を再生`);
+  button.addEventListener("click", () => speak(text, button));
+  return button;
+}
+
 function renderExamples(container, chineseValues, pinyinValues, japaneseValues) {
   const chinese = splitField(chineseValues);
   const pinyin = splitField(pinyinValues);
@@ -112,6 +172,7 @@ function renderExamples(container, chineseValues, pinyinValues, japaneseValues) 
       ${pinyin[index] ? `<p class="example-pinyin">${escapeHtml(pinyin[index])}</p>` : ""}
       ${japanese[index] ? `<p class="example-japanese">${escapeHtml(japanese[index])}</p>` : ""}
     `;
+    if (canSpeak) item.append(createSpeakButton(sentence));
     container.append(item);
   });
 }
@@ -189,6 +250,7 @@ function applyFilters() {
 }
 
 function render() {
+  stopSpeech();
   const hasCards = filtered.length > 0;
   elements.empty.hidden = hasCards;
   elements.card.hidden = !hasCards;
@@ -217,6 +279,8 @@ function render() {
   setOptionalText(elements.partOfSpeech, elements.partOfSpeech, item.part_of_speech, "品詞 ");
   setOptionalText(elements.cardLevel, elements.cardLevel, item.hsk_level, "HSK ");
   setOptionalText(elements.pinyinBlock, elements.pinyin, item.pinyin);
+  // A word without pinyin can still be played.
+  if (canSpeak) elements.pinyinBlock.hidden = false;
   elements.card.classList.toggle("is-revealed", revealed);
   elements.cardFront.hidden = revealed;
   const hasFrontExamples = Boolean(item.examples);
@@ -328,10 +392,20 @@ elements.shuffle.addEventListener("click", shuffleCards);
 elements.reset.addEventListener("click", resetProgress);
 elements.known.addEventListener("click", () => setRating("known"));
 
+elements.speakWord.hidden = !canSpeak;
+elements.speakWord.addEventListener("click", () => {
+  speak(filtered[currentIndex].chinese, elements.speakWord);
+});
+// Browsers load voices lazily; asking early makes them ready for the first tap.
+if (canSpeak) window.speechSynthesis.getVoices();
+
 window.addEventListener("resize", fitCard);
+window.addEventListener("pagehide", stopSpeech);
 
 document.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+  // Let Space press a focused audio button instead of flipping the card.
+  if (event.code === "Space" && event.target.closest?.(".speak-button")) return;
   if (event.code === "Space") {
     event.preventDefault();
     reveal();

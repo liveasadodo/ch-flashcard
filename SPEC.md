@@ -105,6 +105,12 @@ Provide a browser-based study interface for `data/chinese_vocabulary.csv`.
 - Back-side information uses compact, prioritized layout and must not require page scrolling.
 - Back-side content is fitted within the card without an internal scrollbar.
 - Back-side sections use the full card width and are stacked vertically.
+- Card back provides audio buttons that read the vocabulary and every example sentence
+  aloud in Mandarin. The front has no audio, because pronunciation is part of the answer.
+- Audio uses the browser's built-in speech synthesis, with no audio files or requests made
+  by the app. A non-Mandarin voice is never used; a message is shown when none is available.
+- Playback stops when the same button is pressed again or the card changes. Audio buttons
+  are hidden when the browser has no speech synthesis.
 - If `other_meanings` exists, show additional meanings.
 - If additional-meaning example fields exist, show them; otherwise omit the section.
 - Search Chinese, pinyin, Japanese meaning, or example text.

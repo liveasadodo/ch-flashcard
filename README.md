@@ -45,6 +45,9 @@ Open `index.html` directly in a browser. The app is fully static and does not
 need a server or network connection. It loads the generated
 `app-data.js` file and stores learning ratings in browser `localStorage`.
 
+Audio buttons on the answer side use the browser's speech synthesis, so a
+Mandarin (zh-CN) voice must be available on the device or in the browser.
+
 When `data/chinese_vocabulary.csv` changes, regenerate the browser data:
 
 ```powershell
