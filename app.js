@@ -1,4 +1,11 @@
 const STATE_KEY = "ch-flashcard-state-v1";
+// Kept apart from the study state, so resetting progress never deletes reports.
+const REPORTS_KEY = "ch-flashcard-reports-v1";
+const REPORT_ISSUE_URL = "https://github.com/liveasadodo/ch-flashcard/issues/new";
+// scripts/meaning_reports.py finds report issues by this title.
+const REPORT_TITLE = "[flashcard-report]";
+// GitHub rejects longer addresses; the remaining reports go into the next issue.
+const MAX_ISSUE_URL_LENGTH = 6000;
 
 const elements = {
   search: document.querySelector("#search-input-inline"),
@@ -34,6 +41,18 @@ const elements = {
   shuffle: document.querySelector("#shuffle-button"),
   reset: document.querySelector("#reset-button"),
   status: document.querySelector("#status"),
+  reportButtons: document.querySelectorAll(".report-button"),
+  reportDialog: document.querySelector("#report-dialog"),
+  reportForm: document.querySelector("#report-form"),
+  reportTitle: document.querySelector("#report-title"),
+  reportCorrection: document.querySelector("#report-correction"),
+  reportNote: document.querySelector("#report-note"),
+  reportDelete: document.querySelector("#report-delete"),
+  reportCancel: document.querySelector("#report-cancel"),
+  sendReports: document.querySelector("#send-reports"),
+  sentDialog: document.querySelector("#sent-dialog"),
+  sentYes: document.querySelector("#sent-yes"),
+  sentNo: document.querySelector("#sent-no"),
 };
 
 let vocabulary = [];
@@ -41,6 +60,9 @@ let filtered = [];
 let currentIndex = 0;
 let revealed = false;
 let state = loadState();
+let reports = loadReports();
+let editedReport = null;
+let openedReports = [];
 
 const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 // Kept in a variable because some browsers drop events of a garbage-collected utterance.
@@ -62,6 +84,113 @@ function saveState() {
   state.card = filtered[currentIndex]?.chinese || "";
   state.level = elements.level.value;
   localStorage.setItem(STATE_KEY, JSON.stringify(state));
+}
+
+function loadReports() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(REPORTS_KEY));
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveReports() {
+  localStorage.setItem(REPORTS_KEY, JSON.stringify(reports));
+}
+
+function findReport(chinese, field) {
+  return reports.find((report) => report.chinese === chinese && report.field === field);
+}
+
+// A sent report is finished once the published meaning differs from the reported one.
+function dropResolvedReports() {
+  const words = new Map(vocabulary.map((item) => [item.chinese, item]));
+  const open = reports.filter((report) => (
+    !report.sent || words.get(report.chinese)?.[report.field] === report.current
+  ));
+  if (open.length === reports.length) return;
+  reports = open;
+  saveReports();
+}
+
+function renderReportState() {
+  const card = filtered[currentIndex];
+  elements.reportButtons.forEach((button) => {
+    const reported = Boolean(card && findReport(card.chinese, button.dataset.field));
+    const label = button.dataset.field === "japanese_meaning" ? "意味" : "その他の意味";
+    button.textContent = reported ? "報告済" : "報告";
+    button.classList.toggle("is-reported", reported);
+    button.setAttribute("aria-label", reported ? `「${label}」の報告を編集` : `「${label}」の誤りを報告`);
+  });
+  const unsent = reports.filter((report) => !report.sent).length;
+  elements.sendReports.hidden = !unsent;
+  elements.sendReports.textContent = `報告${unsent}件を送信`;
+}
+
+function openReport(field) {
+  const card = filtered[currentIndex];
+  const existing = findReport(card.chinese, field);
+  stopSpeech();
+  editedReport = { chinese: card.chinese, field, current: card[field] };
+  elements.reportTitle.textContent =
+    `「${card.chinese}」の${field === "japanese_meaning" ? "意味" : "その他の意味"}を報告`;
+  elements.reportCorrection.value = existing?.correction || card[field];
+  elements.reportNote.value = existing?.note || "";
+  elements.reportDelete.hidden = !existing;
+  elements.reportDialog.showModal();
+}
+
+function storeReport(report) {
+  reports = reports.filter((item) => (
+    item.chinese !== editedReport.chinese || item.field !== editedReport.field
+  ));
+  if (report) reports.push(report);
+  saveReports();
+  renderReportState();
+}
+
+function submitReport() {
+  const correction = elements.reportCorrection.value.trim();
+  storeReport({
+    ...editedReport,
+    // Unchanged text means that the user does not know the right meaning.
+    correction: correction === editedReport.current ? "" : correction,
+    note: elements.reportNote.value.trim(),
+    sent: false,
+  });
+  announce("報告を保存しました");
+}
+
+function buildIssueUrl(items) {
+  const payload = items.map(({ chinese, field, current, correction, note }) => (
+    { chinese, field, current, correction, note }
+  ));
+  const body = `フラッシュカードアプリからの報告です。次回の収集時に反映されます。\n\n\`\`\`json\n${JSON.stringify(payload)}\n\`\`\`\n`;
+  const title = `${REPORT_TITLE} ${items.length}件`;
+  return `${REPORT_ISSUE_URL}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+}
+
+function sendReports() {
+  openedReports = [];
+  for (const report of reports.filter((item) => !item.sent)) {
+    const next = [...openedReports, report];
+    if (openedReports.length && buildIssueUrl(next).length > MAX_ISSUE_URL_LENGTH) break;
+    openedReports = next;
+  }
+  if (!openedReports.length) return;
+  window.open(buildIssueUrl(openedReports), "_blank", "noopener");
+  // The app cannot see whether the issue was created, so ask before marking anything as sent.
+  elements.sentDialog.showModal();
+}
+
+function confirmSent() {
+  openedReports.forEach((report) => { report.sent = true; });
+  saveReports();
+  renderReportState();
+  elements.sentDialog.close();
+  const unsent = reports.filter((report) => !report.sent).length;
+  announce(unsent ? `送信済みにしました（残り${unsent}件）` : "送信済みにしました");
 }
 
 function splitField(value) {
@@ -261,6 +390,8 @@ function render() {
   const knownCount = vocabulary.filter((card) => getReviewState(card.chinese)?.knownCount > 0).length;
   elements.progress.textContent = `習得 ${knownCount}`;
 
+  renderReportState();
+
   if (!hasCards) {
     elements.position.textContent = "0 / 0";
     elements.progressBar.style.width = "0%";
@@ -363,6 +494,7 @@ async function initialize() {
     vocabulary = window.CH_FLASHCARD_DATA.filter((item) => item.chinese);
     // applyFilters() overwrites the saved position, so read it first.
     const { card: savedCard, index: savedIndex } = state;
+    dropResolvedReports();
     populateLevels();
     applyFilters();
     const cardIndex = filtered.findIndex((item) => item.chinese === savedCard);
@@ -392,6 +524,20 @@ elements.shuffle.addEventListener("click", shuffleCards);
 elements.reset.addEventListener("click", resetProgress);
 elements.known.addEventListener("click", () => setRating("known"));
 
+elements.reportButtons.forEach((button) => {
+  button.addEventListener("click", () => openReport(button.dataset.field));
+});
+elements.reportForm.addEventListener("submit", submitReport);
+elements.reportCancel.addEventListener("click", () => elements.reportDialog.close());
+elements.reportDelete.addEventListener("click", () => {
+  storeReport(null);
+  elements.reportDialog.close();
+  announce("報告を取り消しました");
+});
+elements.sendReports.addEventListener("click", sendReports);
+elements.sentYes.addEventListener("click", confirmSent);
+elements.sentNo.addEventListener("click", () => elements.sentDialog.close());
+
 elements.speakWord.hidden = !canSpeak;
 elements.speakWord.addEventListener("click", () => {
   speak(filtered[currentIndex].chinese, elements.speakWord);
@@ -404,8 +550,9 @@ window.addEventListener("pagehide", stopSpeech);
 
 document.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
-  // Let Space press a focused audio button instead of flipping the card.
-  if (event.code === "Space" && event.target.closest?.(".speak-button")) return;
+  if (document.querySelector("dialog[open]")) return;
+  // Let Space press these focused buttons instead of flipping the card.
+  if (event.code === "Space" && event.target.closest?.(".speak-button, .report-button, .send-reports")) return;
   if (event.code === "Space") {
     event.preventDefault();
     reveal();

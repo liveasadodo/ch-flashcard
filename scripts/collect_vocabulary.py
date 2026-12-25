@@ -5,6 +5,7 @@ import csv
 import gzip
 import hashlib
 import http.client
+import io
 import json
 import re
 import sys
@@ -15,6 +16,8 @@ import urllib.request
 import unicodedata
 from pathlib import Path
 from typing import Iterable
+
+from meaning_reports import process_reports
 
 
 SUBTLEX_URL = "https://raw.githubusercontent.com/leonsilicon/subtlex-ch-wf/main/SUBTLEX-CH-WF.json"
@@ -474,6 +477,22 @@ def collect(limit: int, output: Path) -> int:
     return len(rows)
 
 
+def apply_reports(output: Path) -> None:
+    """Correct meanings reported from the app; pending reports are retried on the next run."""
+    def load_senses() -> dict[str, list[dict[str, str]]]:
+        try:
+            return parse_cedict(download(CEDICT_URL, output.parent / "cache" / "cedict.txt.gz"))
+        except CollectionError as exc:
+            print(f"Warning: correcting without dictionary senses: {exc}", file=sys.stderr)
+            return {}
+
+    rows = read_existing_rows(output)
+    changed, pending = process_reports(rows, output.parent / "corrections.json", load_senses)
+    if changed:
+        write_csv(output, rows)
+    print(f"Applied reported corrections to {changed} entries; {pending} reports pending")
+
+
 class ArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         # argparse exits with 2 by default, which the spec reserves for source failures.
@@ -491,20 +510,31 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Enrich an existing --output CSV without downloading or rebuilding vocabulary sources",
     )
+    parser.add_argument(
+        "--no-reports", action="store_true", help="Do not fetch or apply meaning reports from GitHub Issues"
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    # A redirected Windows console cannot encode every Chinese character.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     try:
         if args.enrich_only:
             count = enrich_csv(args.output, args.output, limit=args.limit)
             print(f"Enriched {count} entries in {args.output}")
+            if not args.no_reports:
+                apply_reports(args.output)
             return 0
         count = collect(DEFAULT_LIMIT if args.limit is None else args.limit, args.output)
         if args.enrich:
             enriched = enrich_csv(args.output, args.output)
             print(f"Enriched {enriched} entries")
+        if not args.no_reports:
+            apply_reports(args.output)
     except (InputError, OSError, ValueError, csv.Error) as exc:
         print(f"Input error: {exc}", file=sys.stderr)
         return 1

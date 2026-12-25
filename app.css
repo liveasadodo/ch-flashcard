@@ -268,6 +268,76 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 .card-back .example { position: relative; padding-right: 48px; }
 .example .speak-button { position: absolute; top: 1px; right: 0; bottom: 1px; }
 
+.meaning-row { position: relative; min-width: 0; padding-right: 54px; }
+.report-button {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 48px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transform: translateY(-50%);
+  touch-action: manipulation;
+}
+.report-button.is-reported { color: var(--green); font-weight: 800; text-decoration: none; }
+
+.send-reports {
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--red-dark);
+  padding: 0;
+  font-weight: 800;
+  line-height: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Widens the touch area without adding height to the row. */
+.send-reports::after { content: ""; position: absolute; inset: -10px -12px; }
+
+.report-dialog {
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100dvh - 16px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 16px;
+  overflow-y: auto;
+}
+.report-dialog::backdrop { background: rgba(39, 35, 31, 0.5); }
+.report-dialog h2 { margin: 0 0 12px; font-size: 17px; }
+.report-dialog label { display: grid; gap: 4px; }
+.report-dialog label span { color: var(--muted); font-size: 12px; font-weight: 700; }
+.report-dialog textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+  padding: 8px 10px;
+  font: inherit;
+  resize: vertical;
+}
+.report-hint { margin: 6px 0 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.report-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.report-actions button {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 8px 14px;
+  font-size: 14px;
+}
+.report-actions .report-primary { border-color: var(--red); background: var(--red); color: white; font-weight: 800; }
+
 .card-navigation {
   display: grid;
   grid-template-columns: 1fr 1.4fr 1fr 1fr;
@@ -440,6 +510,11 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
   .progress-track { flex: 1; height: 5px; }
   .card, .empty-state { grid-column: 1; grid-row: 2; }
   .card { border-radius: 14px; padding: 8px 14px; }
+  .report-dialog { padding: 10px 14px; }
+  .report-dialog h2 { margin-bottom: 6px; }
+  .report-dialog textarea { height: 56px; }
+  .report-hint { margin: 4px 0 6px; }
+  .report-actions { margin-top: 8px; }
   .tap-hint { display: none; }
   .card-chinese { font-size: calc(clamp(40px, 18vh, 64px) * var(--fit, 1)); }
   .back-chinese { font-size: calc(28px * var(--fit, 1)); }

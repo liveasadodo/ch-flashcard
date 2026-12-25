@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#c94b37">
   <title>中国語フラッシュカード</title>
   <!-- Raise ?v= on the CSS and JS links whenever those files change, so browsers skip old cached copies. -->
-  <link rel="stylesheet" href="./app.css?v=3">
+  <link rel="stylesheet" href="./app.css?v=4">
 </head>
 <body>
   <div class="app-shell">
@@ -36,6 +36,7 @@
       <section class="progress-area" aria-label="学習状況">
         <div class="progress-meta">
           <span id="position-label">0 / 0</span>
+          <button id="send-reports" class="send-reports" type="button" hidden></button>
           <span id="progress-label">習得 0</span>
         </div>
         <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
@@ -77,12 +78,18 @@
 
           <div id="meaning-block" class="meaning-block">
             <p class="section-label">意味</p>
-            <p id="card-meaning" class="meaning"></p>
+            <div class="meaning-row">
+              <p id="card-meaning" class="meaning"></p>
+              <button class="report-button" type="button" data-field="japanese_meaning">報告</button>
+            </div>
           </div>
 
           <div id="other-meaning-block" class="meaning-block" hidden>
             <p class="section-label">その他の意味</p>
-            <p id="card-other-meaning" class="meaning"></p>
+            <div class="meaning-row">
+              <p id="card-other-meaning" class="meaning"></p>
+              <button class="report-button" type="button" data-field="other_meanings">報告</button>
+            </div>
           </div>
 
           <div id="examples-block" class="examples-block" hidden>
@@ -105,8 +112,35 @@
       </nav>
     </main>
   </div>
+  <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-title">
+    <form id="report-form" method="dialog">
+      <h2 id="report-title"></h2>
+      <label>
+        <span>正しい内容（分かる場合だけ直してください）</span>
+        <textarea id="report-correction" rows="3" maxlength="200"></textarea>
+      </label>
+      <p id="report-hint" class="report-hint">そのまま保存すると、次回の収集時にClaudeが訳を見直します。</p>
+      <label>
+        <span>メモ（任意）</span>
+        <input id="report-note" type="text" maxlength="100" placeholder="例：意味が違う、誤字がある">
+      </label>
+      <div class="report-actions">
+        <button id="report-delete" type="button">報告を取り消す</button>
+        <button id="report-cancel" type="button">閉じる</button>
+        <button class="report-primary" type="submit">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="sent-dialog" class="report-dialog" aria-labelledby="sent-title">
+    <h2 id="sent-title">GitHubで報告を作成しましたか？</h2>
+    <p class="report-hint">開いたGitHubの画面で「Create」を押すと送信が完了します。内容は公開されます。</p>
+    <div class="report-actions">
+      <button id="sent-no" type="button">まだ</button>
+      <button id="sent-yes" class="report-primary" type="button">作成した</button>
+    </div>
+  </dialog>
   <div id="status" class="status" role="status" aria-live="polite"></div>
-  <script src="./app-data.js?v=3"></script>
-  <script src="./app.js?v=3"></script>
+  <script src="./app-data.js?v=4"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

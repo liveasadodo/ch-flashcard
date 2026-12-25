@@ -33,6 +33,22 @@ Enrichment uses CC-CEDICT meanings, MyMemory English-to-Japanese translation,
 Tatoeba Chinese-Japanese sentences, and `pypinyin`. Generated fields are
 pipe-separated when one entry has multiple examples or meanings.
 
+### Correcting reported meanings
+
+In the app, press 報告 next to a meaning, then 報告N件を送信 to file the reports as a
+GitHub Issue. The issue is public. The next collection or enrichment run reads the
+repository owner's reports, corrects the meanings, and records them in
+`data/corrections.json`. Afterwards, regenerate the app data as described below.
+
+Reports without a typed correction are corrected with the Claude API, which is
+billed. Set up credentials first; without them, those reports stay pending:
+
+```powershell
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+Pass `--no-reports` to skip this step.
+
 ## Tests
 
 ```powershell

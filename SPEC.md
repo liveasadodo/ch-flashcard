@@ -22,6 +22,7 @@ The script writes CSV files under `data/`:
 
 - `chinese_vocabulary.csv`: final de-duplicated collection
 - `sources.json`: source URLs and collection metadata
+- `corrections.json`: meaning corrections taken from reports, created with the first one
 
 The final CSV has these columns:
 
@@ -65,6 +66,19 @@ primary meaning or its example sentences.
   while the file holds fewer than `--limit` rows.
 - With `--enrich-only`, `--limit` restricts how many rows are enriched; the remaining
   rows are kept unchanged. Without `--limit`, every row is enriched.
+
+## Meaning reports
+
+- After collecting or enriching, the script reads the reports that the app files as GitHub
+  Issues. `--no-reports` skips this step.
+- The repository is public, so only issues opened by the repository owner are used.
+- A correction typed by the user is used as written. Otherwise the Claude API writes one from
+  the dictionary senses, the examples, and the user's note.
+- Each correction is recorded in `corrections.json` with its issue number, and every run applies
+  the whole file again, so a rebuild keeps the corrections. A newer issue wins over an older one.
+- A report is processed once. If GitHub or the Claude API is unavailable, the run prints a
+  warning, keeps its other results, and retries the report on the next run.
+- The script only reads from GitHub; it does not close or change issues.
 
 ## Command-line interface
 
@@ -112,6 +126,12 @@ Provide a browser-based study interface for `data/chinese_vocabulary.csv`.
 - Playback stops when the same button is pressed again or the card changes. Audio buttons
   are hidden when the browser has no speech synthesis.
 - If `other_meanings` exists, show additional meanings.
+- Each shown meaning has a button to report an error, with an optional correction and note.
+  Reports are kept in `localStorage`, can be edited or withdrawn, and survive a progress reset.
+- Unsent reports are sent together by opening a prefilled GitHub Issue. The user confirms that
+  the issue was created before the app marks them as sent. Reports beyond the address length
+  limit stay unsent for the next issue.
+- A sent report is dropped once the published meaning differs from the reported one.
 - If additional-meaning example fields exist, show them; otherwise omit the section.
 - Search Chinese, pinyin, Japanese meaning, or example text.
 - Filter by HSK level.
