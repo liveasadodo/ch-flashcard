@@ -1,4 +1,6 @@
+import contextlib
 import csv
+import io
 import json
 import tempfile
 import unittest
@@ -170,6 +172,68 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(result[0]["examples"], "既存の例文")
         self.assertEqual(result[0]["frequency_count"], "500")
         self.assertEqual(result[1]["chinese"], "再见")
+
+    def test_limit_caps_new_rows_without_dropping_existing(self):
+        existing = [{"chinese": "甲"}, {"chinese": "乙"}]
+        collected = [{"chinese": "丙"}, {"chinese": "丁"}, {"chinese": "乙", "pinyin": "yǐ"}]
+
+        result = collector.merge_existing_rows(existing, collected, limit=3)
+        self.assertEqual([row["chinese"] for row in result], ["甲", "乙", "丙"])
+        self.assertEqual(result[1]["pinyin"], "yǐ")
+        self.assertEqual(len(collector.merge_existing_rows(existing, collected, limit=1)), 2)
+
+    def test_other_meanings_never_repeat_primary(self):
+        cedict = {"懂": [{"simplified": "懂", "traditional": "懂", "senses": "to understand|to comprehend|to know"}]}
+        translations = {"to understand": "理解する", "to comprehend": "理解する", "to know": "知る"}
+        with patch.object(collector, "translate_to_japanese", side_effect=translations.get), \
+             patch.object(collector, "fetch_tatoeba_examples", return_value=[]):
+            result = collector.enrich_row({"chinese": "懂"}, cedict)
+        self.assertEqual(result["japanese_meaning"], "理解する")
+        self.assertEqual(result["other_meanings"], "知る")
+
+    def test_enrich_limit_keeps_remaining_rows_and_records_licenses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "out.csv"
+            collector.write_csv(output, [{"chinese": "甲"}, {"chinese": "乙"}])
+            with patch.object(collector, "download", return_value=b""), \
+                 patch.object(collector, "parse_cedict", return_value={}), \
+                 patch.object(collector, "fetch_tatoeba_examples", return_value=[]):
+                self.assertEqual(collector.enrich_csv(output, output, limit=1), 1)
+            self.assertEqual([row["chinese"] for row in collector.read_existing_rows(output)], ["甲", "乙"])
+            metadata = json.loads((Path(directory) / "sources.json").read_text(encoding="utf-8"))
+            self.assertEqual(metadata["row_count"], 2)
+            self.assertTrue(all(source["license"] for source in metadata["sources"]))
+
+    def test_exit_codes(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()):
+            output = str(Path(directory) / "out.csv")
+            self.assertEqual(collector.main(["--limit", "0", "--output", output]), 1)
+            self.assertEqual(collector.main(["--enrich-only", "--output", output]), 1)
+            with self.assertRaises(SystemExit) as raised:
+                collector.main(["--limit", "abc"])
+            self.assertEqual(raised.exception.code, 1)
+            with patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+                self.assertEqual(collector.main(["--output", output]), 2)
+
+    def test_shipped_data_follows_spec(self):
+        root = Path(__file__).resolve().parents[1]
+        rows = collector.read_existing_rows(root / "data" / "chinese_vocabulary.csv")
+        self.assertEqual(rows, sorted(rows, key=collector.ranking_key))
+        self.assertEqual(len(rows), len({row["chinese"] for row in rows}))
+        for row in rows:
+            self.assertNotIn("、", row["part_of_speech"])
+            if row["japanese_meaning"]:
+                self.assertNotIn(row["japanese_meaning"], row["other_meanings"].split(" | "))
+        app_data = (root / "app-data.js").read_text(encoding="utf-8")
+        exported = json.loads(app_data.removeprefix("window.CH_FLASHCARD_DATA=").strip().removesuffix(";"))
+        self.assertEqual(exported, [{key: value.strip() for key, value in row.items()} for row in rows])
+
+    def test_card_back_shows_all_required_fields(self):
+        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        front, back = html.split('id="card-back"')
+        for element_id in ("card-pinyin", "card-meaning", "card-part-of-speech", "card-level", "card-examples"):
+            self.assertIn(f'id="{element_id}"', back)
+            self.assertNotIn(f'id="{element_id}"', front)
 
 
 if __name__ == "__main__":

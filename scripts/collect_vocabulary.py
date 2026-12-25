@@ -4,6 +4,7 @@ import argparse
 import csv
 import gzip
 import hashlib
+import http.client
 import json
 import re
 import sys
@@ -21,6 +22,21 @@ HSK_URL = "https://raw.githubusercontent.com/uranbekanarbaev/hsk-3.0-vocabulary-
 CEDICT_URL = "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz"
 TATOEBA_URL = "https://tatoeba.org/en/api_v0/search"
 MYMEMORY_URL = "https://api.mymemory.translated.net/get"
+
+DEFAULT_LIMIT = 5000
+
+UNSPECIFIED_LICENSE = "Not specified by the source; review before redistribution"
+SOURCES = {
+    "SUBTLEX-CH-WF": {"url": SUBTLEX_URL, "domain": "subtitle", "license": UNSPECIFIED_LICENSE},
+    "HSK-3.0": {
+        "url": HSK_URL,
+        "domain": "education",
+        "license": "No licence granted for syllabus content; see LICENSE.md in the source repository",
+    },
+    "CC-CEDICT": {"url": CEDICT_URL, "domain": "dictionary", "license": "CC BY-SA 4.0"},
+    "Tatoeba": {"url": TATOEBA_URL, "domain": "examples", "license": "CC BY 2.0 FR"},
+    "MyMemory": {"url": MYMEMORY_URL, "domain": "Japanese translation", "license": UNSPECIFIED_LICENSE},
+}
 
 FIELDNAMES = [
     "chinese",
@@ -44,7 +60,11 @@ FIELDNAMES = [
 
 
 class CollectionError(Exception):
-    pass
+    """A source could not be downloaded or parsed (exit code 2)."""
+
+
+class InputError(CollectionError):
+    """The configuration or an input file is invalid (exit code 1)."""
 
 
 def normalize(text: object) -> str:
@@ -63,7 +83,7 @@ def download(url: str, cache_path: Path, timeout: int = 30) -> bytes:
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = response.read()
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+    except (OSError, http.client.HTTPException) as exc:
         raise CollectionError(f"Unable to download {url}: {exc}") from exc
 
     if not payload:
@@ -124,7 +144,7 @@ def parse_hsk(payload: bytes) -> dict[str, dict]:
         entries[chinese] = {
             "chinese": chinese,
             "pinyin": normalize(row.get("pinyin", "")),
-            "part_of_speech": normalize(row.get("part_of_speech", "")),
+            "part_of_speech": normalize(row.get("part_of_speech", "")).replace("、", ","),
             "hsk_level": level,
         }
     return entries
@@ -175,24 +195,49 @@ def merge_entries(subtlex: Iterable[dict], hsk: dict[str, dict]) -> list[dict]:
         level = row["hsk_level"] if row["hsk_level"] != "" else None
         row["conversation_priority"] = conversation_priority(level, rank)
 
-    return sorted(
-        merged.values(),
-        key=lambda row: (
-            -int(row["conversation_priority"]),
-            int(row["hsk_level"]) if row["hsk_level"] not in ("", None) else 100,
-            int(row["frequency_rank"]) if row["frequency_rank"] != "" else 10**9,
-            row["chinese"],
-        ),
+    return sorted(merged.values(), key=ranking_key)
+
+
+def ranking_key(row: dict) -> tuple[int, int, int, str]:
+    def number(field: str, default: int) -> int:
+        value = row.get(field)
+        return default if value in ("", None) else int(value)
+
+    return (
+        -number("conversation_priority", 0),
+        number("hsk_level", 100),
+        number("frequency_rank", 10**9),
+        row["chinese"],
     )
 
 
 def write_csv(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+    # Replace the file only once it is complete, so an interrupted run keeps the old data.
+    temporary_path = path.with_name(f"{path.name}.tmp")
+    with temporary_path.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDNAMES)
         writer.writeheader()
         for row in rows:
             writer.writerow({field: row.get(field, "") for field in FIELDNAMES})
+    temporary_path.replace(path)
+
+
+def update_metadata(path: Path, checksums: dict[str, str | None], row_count: int) -> None:
+    """Record the given sources, keeping entries for sources used by earlier runs."""
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8")).get("sources", [])
+    except (FileNotFoundError, json.JSONDecodeError):
+        recorded = []
+    sources = {source["name"]: source for source in recorded}
+    for name, checksum in checksums.items():
+        sources[name] = {"name": name, **SOURCES[name]}
+        if checksum:
+            sources[name]["sha256"] = checksum
+    path.write_text(
+        json.dumps({"sources": list(sources.values()), "row_count": row_count}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def sha256(payload: bytes) -> str:
@@ -207,7 +252,10 @@ def read_existing_rows(path: Path) -> list[dict]:
         return [dict(row) for row in reader]
 
 
-def merge_existing_rows(existing: list[dict], collected: list[dict]) -> list[dict]:
+def merge_existing_rows(
+    existing: list[dict], collected: list[dict], limit: int | None = None
+) -> list[dict]:
+    """Fill blanks in existing rows and add new rows while fewer than limit are present."""
     merged = [dict(row) for row in existing]
     existing_by_text = {
         normalize(row.get("chinese", "")): row
@@ -222,7 +270,7 @@ def merge_existing_rows(existing: list[dict], collected: list[dict]) -> list[dic
             for field, value in new_row.items():
                 if not normalize(old_row.get(field, "")) and normalize(value):
                     old_row[field] = value
-        else:
+        elif limit is None or len(merged) < limit:
             existing_by_text[chinese] = dict(new_row)
             merged.append(dict(new_row))
     return merged
@@ -334,10 +382,12 @@ def enrich_row(row: dict, cedict: dict[str, list[dict[str, str]]]) -> dict:
 
     if not normalize(row.get("japanese_meaning", "")):
         row["japanese_meaning"] = translate_to_japanese(primary_sense)
+    primary_meaning = normalize(row["japanese_meaning"])
+    # Distinct English senses can share one translation; never repeat the primary meaning.
     other_meanings = [
         translated
-        for translated in (translate_to_japanese(sense) for sense in other_senses)
-        if translated
+        for translated in dict.fromkeys(translate_to_japanese(sense) for sense in other_senses)
+        if translated and translated != primary_meaning
     ]
 
     examples = fetch_tatoeba_examples(chinese, limit=3)
@@ -372,97 +422,68 @@ def enrich_row(row: dict, cedict: dict[str, list[dict[str, str]]]) -> dict:
 
 
 def enrich_csv(input_path: Path, output_path: Path, limit: int | None = None) -> int:
-    cache_dir = input_path.parent / "cache"
-    cedict_payload = download(CEDICT_URL, cache_dir / "cedict.txt.gz")
+    if limit is not None and limit < 1:
+        raise InputError("--limit must be at least 1")
+    if not input_path.is_file():
+        raise InputError(f"Input CSV not found: {input_path}")
+    rows = read_existing_rows(input_path)
+    if not rows or "chinese" not in rows[0]:
+        raise InputError(f"Input CSV has no vocabulary rows: {input_path}")
+
+    cedict_payload = download(CEDICT_URL, input_path.parent / "cache" / "cedict.txt.gz")
     cedict = parse_cedict(cedict_payload)
 
-    with input_path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        rows = list(reader)
-        original_fields = list(reader.fieldnames or [])
-
-    if limit is not None:
-        rows = rows[:limit]
-
-    output_fields = list(dict.fromkeys(original_fields + FIELDNAMES[len(FIELDNAMES) - 8:]))
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    target_fields = ("japanese_meaning", "examples", "example_pinyin", "example_japanese")
+    target_rows = rows[:limit]
     enriched_count = 0
-    with output_path.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=output_fields)
-        writer.writeheader()
-        for index, row in enumerate(rows, start=1):
-            target_fields = [
-                "japanese_meaning",
-                "examples",
-                "example_pinyin",
-                "example_japanese",
-            ]
-            needs_enrichment = any(not normalize(row.get(field, "")) for field in target_fields)
-            if needs_enrichment:
-                row = enrich_row(row, cedict)
-                enriched_count += 1
-            writer.writerow(row)
-            if index % 25 == 0:
-                print(f"Enriched {index}/{len(rows)} entries", file=sys.stderr)
-    metadata_path = input_path.parent / "sources.json"
-    try:
-        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        metadata = {"sources": []}
-    for source in [
-        {"name": "CC-CEDICT", "url": CEDICT_URL, "domain": "dictionary"},
-        {"name": "Tatoeba", "url": TATOEBA_URL, "domain": "examples"},
-        {"name": "MyMemory", "url": MYMEMORY_URL, "domain": "Japanese translation"},
-    ]:
-        if source["name"] not in {item.get("name") for item in metadata["sources"]}:
-            metadata["sources"].append(source)
-    metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+    for index, row in enumerate(target_rows, start=1):
+        if any(not normalize(row.get(field) or "") for field in target_fields):
+            enrich_row(row, cedict)
+            enriched_count += 1
+        if index % 25 == 0:
+            write_csv(output_path, rows)
+            print(f"Enriched {index}/{len(target_rows)} entries", file=sys.stderr)
+
+    # Rows beyond the limit are left unenriched but must stay in the file.
+    write_csv(output_path, rows)
+    update_metadata(
+        output_path.parent / "sources.json",
+        {"CC-CEDICT": sha256(cedict_payload), "Tatoeba": None, "MyMemory": None},
+        len(rows),
+    )
     return enriched_count
 
 
 def collect(limit: int, output: Path) -> int:
     if limit < 1:
-        raise CollectionError("--limit must be at least 1")
+        raise InputError("--limit must be at least 1")
 
     cache_dir = output.parent / "cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
     subtlex_payload = download(SUBTLEX_URL, cache_dir / "subtlex-ch-wf.json")
     hsk_payload = download(HSK_URL, cache_dir / "hsk-3.0-all.csv")
 
-    subtlex = parse_subtlex(subtlex_payload)
-    hsk = parse_hsk(hsk_payload)
-    existing = read_existing_rows(output)
-    collected = merge_entries(subtlex, hsk)
-    if not existing:
-        collected = collected[:limit]
-    rows = merge_existing_rows(existing, collected)
+    collected = merge_entries(parse_subtlex(subtlex_payload), parse_hsk(hsk_payload))
+    rows = merge_existing_rows(read_existing_rows(output), collected, limit)
+    rows.sort(key=ranking_key)
     write_csv(output, rows)
-
-    source_metadata = {
-        "sources": [
-            {
-                "name": "SUBTLEX-CH-WF",
-                "url": SUBTLEX_URL,
-                "sha256": sha256(subtlex_payload),
-                "domain": "subtitle",
-            },
-            {
-                "name": "HSK-3.0",
-                "url": HSK_URL,
-                "sha256": sha256(hsk_payload),
-                "domain": "education",
-            },
-        ],
-        "row_count": len(rows),
-    }
-    metadata_path = output.parent / "sources.json"
-    metadata_path.write_text(json.dumps(source_metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+    update_metadata(
+        output.parent / "sources.json",
+        {"SUBTLEX-CH-WF": sha256(subtlex_payload), "HSK-3.0": sha256(hsk_payload)},
+        len(rows),
+    )
     return len(rows)
 
 
+class ArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        # argparse exits with 2 by default, which the spec reserves for source failures.
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Collect Chinese flashcard vocabulary")
-    parser.add_argument("--limit", type=int, default=5000)
+    parser = ArgumentParser(description="Collect Chinese flashcard vocabulary")
+    parser.add_argument("--limit", type=int, help=f"Number of entries (default: {DEFAULT_LIMIT})")
     parser.add_argument("--output", type=Path, default=Path("data/chinese_vocabulary.csv"))
     parser.add_argument("--enrich", action="store_true", help="Add Japanese meanings and Chinese/Japanese examples")
     parser.add_argument(
@@ -477,13 +498,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
         if args.enrich_only:
-            count = enrich_csv(args.output, args.output, limit=args.limit if args.limit != 5000 else None)
+            count = enrich_csv(args.output, args.output, limit=args.limit)
             print(f"Enriched {count} entries in {args.output}")
             return 0
-        count = collect(args.limit, args.output)
+        count = collect(DEFAULT_LIMIT if args.limit is None else args.limit, args.output)
         if args.enrich:
             enriched = enrich_csv(args.output, args.output)
             print(f"Enriched {enriched} entries")
+    except (InputError, OSError, ValueError, csv.Error) as exc:
+        print(f"Input error: {exc}", file=sys.stderr)
+        return 1
     except CollectionError as exc:
         print(f"Collection error: {exc}", file=sys.stderr)
         return 2

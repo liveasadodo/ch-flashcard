@@ -3,15 +3,36 @@
     {
       "name": "SUBTLEX-CH-WF",
       "url": "https://raw.githubusercontent.com/leonsilicon/subtlex-ch-wf/main/SUBTLEX-CH-WF.json",
-      "sha256": "b420cb4e8255c4d6345221c699db593177f2324f3db5d8c5f8d059612c13b15f",
-      "domain": "subtitle"
+      "domain": "subtitle",
+      "license": "Not specified by the source; review before redistribution",
+      "sha256": "b420cb4e8255c4d6345221c699db593177f2324f3db5d8c5f8d059612c13b15f"
     },
     {
       "name": "HSK-3.0",
       "url": "https://raw.githubusercontent.com/uranbekanarbaev/hsk-3.0-vocabulary-dataset/main/data/hsk-3.0-all.csv",
-      "sha256": "b0e8b07ca76cd0c42be632b4720ae736c0e1b8398d51347a3283c2ab7b4cce6f",
-      "domain": "education"
+      "domain": "education",
+      "license": "No licence granted for syllabus content; see LICENSE.md in the source repository",
+      "sha256": "b0e8b07ca76cd0c42be632b4720ae736c0e1b8398d51347a3283c2ab7b4cce6f"
+    },
+    {
+      "name": "CC-CEDICT",
+      "url": "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz",
+      "domain": "dictionary",
+      "license": "CC BY-SA 4.0",
+      "sha256": "e48e7cde9b2f2b267d16c3fd6aa3082879cfd56314776ef4cfc865515252e4d5"
+    },
+    {
+      "name": "Tatoeba",
+      "url": "https://tatoeba.org/en/api_v0/search",
+      "domain": "examples",
+      "license": "CC BY 2.0 FR"
+    },
+    {
+      "name": "MyMemory",
+      "url": "https://api.mymemory.translated.net/get",
+      "domain": "Japanese translation",
+      "license": "Not specified by the source; review before redistribution"
     }
   ],
-  "row_count": 5000
+  "row_count": 1949
 }

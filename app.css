@@ -30,8 +30,19 @@ button { cursor: pointer; }
 
 .app-shell {
   width: min(960px, calc(100% - 32px));
+  height: 100vh;
+  height: 100dvh;
   margin: 0 auto;
   padding: 18px 0 24px;
+  display: flex;
+  flex-direction: column;
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .topbar {
@@ -118,15 +129,15 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 }
 
 .card {
-  height: clamp(420px, calc(100vh - 180px), 620px);
-  min-height: 420px;
+  flex: 1 1 0;
+  min-height: 260px;
   border: 1px solid var(--line);
   border-radius: 22px;
   background:
     linear-gradient(rgba(255, 253, 248, 0.94), rgba(255, 253, 248, 0.94)),
     repeating-linear-gradient(0deg, transparent 0 31px, rgba(201, 75, 55, 0.08) 31px 32px);
   box-shadow: 0 18px 50px rgba(67, 53, 36, 0.12);
-  padding: clamp(24px, 6vw, 52px);
+  padding: clamp(16px, 3vw, 28px);
   overflow: hidden;
 }
 
@@ -149,12 +160,12 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 .card-chinese {
   margin: 0;
   font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-  font-size: clamp(64px, 14vw, 112px);
+  font-size: calc(clamp(64px, 14vw, 112px) * var(--fit, 1));
   line-height: 1.12;
   letter-spacing: 0.02em;
 }
 .card-pinyin { margin: 14px 0 0; color: var(--red); font-size: clamp(20px, 4vw, 28px); }
-.card-pinyin-back { margin: 0; color: var(--red); font-size: clamp(18px, 3vw, 24px); }
+.card-pinyin-back { margin: 0; color: var(--red); font-size: calc(clamp(18px, 3vw, 24px) * var(--fit, 1)); }
 .pinyin-block { margin-bottom: 18px; }
 .front-examples {
   max-width: 680px;
@@ -165,7 +176,7 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 }
 .front-example {
   margin: 8px 0;
-  font-size: clamp(16px, 3vw, 20px);
+  font-size: calc(clamp(16px, 3vw, 20px) * var(--fit, 1));
 }
 .tap-hint {
   margin: auto 0 0;
@@ -176,29 +187,35 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 }
 
 .card-back {
-  max-width: 680px;
+  width: 100%;
   height: 100%;
-  margin: 0 auto;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 7px;
+  gap: calc(7px * var(--fit, 1));
   overflow-x: hidden;
   overflow-y: hidden;
 }
 .back-vocabulary {
-  margin: -4px 0 2px;
+  margin: 0 0 2px;
   text-align: center;
 }
 .back-chinese {
   margin: 0;
   font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-  font-size: clamp(30px, 5vw, 44px);
+  font-size: calc(clamp(30px, 5vw, 44px) * var(--fit, 1));
   line-height: 1.1;
 }
-.card.is-revealed { height: clamp(420px, calc(100vh - 180px), 620px); }
-.card.is-revealed .card-back { align-items: start; }
+.card-attributes {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: calc(13px * var(--fit, 1));
+}
 .pinyin-block { width: 100%; margin: 0; }
 .meaning-block { width: 100%; margin: 0; }
 #other-meaning-block { width: 100%; }
@@ -207,23 +224,23 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 .section-label {
   margin: 0 0 6px;
   color: var(--red);
-  font-size: 12px;
+  font-size: calc(12px * var(--fit, 1));
   font-weight: 800;
   letter-spacing: 0.08em;
 }
-.meaning { margin: 0; font-size: clamp(15px, 2vw, 18px); line-height: 1.45; }
+.meaning { margin: 0; font-size: calc(clamp(15px, 2vw, 18px) * var(--fit, 1)); line-height: 1.45; }
 .examples-block { margin-top: 0; min-width: 0; }
-.example { width: 100%; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.example { width: 100%; padding: calc(4px * var(--fit, 1)) 0; border-bottom: 1px dashed var(--line); }
 .example:last-child { border-bottom: 0; }
 .example-chinese {
   margin: 0;
-  font-size: clamp(13px, 1.8vw, 16px);
+  font-size: calc(clamp(13px, 1.8vw, 16px) * var(--fit, 1));
   line-height: 1.35;
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.example-pinyin { margin: 2px 0 0; color: var(--red); font-size: 12px; line-height: 1.25; }
-.example-japanese { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.example-pinyin { margin: 2px 0 0; color: var(--red); font-size: calc(12px * var(--fit, 1)); line-height: 1.25; }
+.example-japanese { margin: 2px 0 0; color: var(--muted); font-size: calc(12px * var(--fit, 1)); line-height: 1.35; }
 
 .card-navigation {
   display: grid;
@@ -282,7 +299,8 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 .rating-known { color: var(--green); }
 
 .empty-state {
-  min-height: 430px;
+  flex: 1 1 0;
+  min-height: 260px;
   border: 1px dashed var(--line);
   border-radius: 22px;
   background: rgba(255, 253, 248, 0.65);
@@ -306,33 +324,50 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 }
 .status.visible { opacity: 1; transform: translateY(0); }
 
+/* Labels sit beside their content on wide screens, leaving more height for text. */
+@media (min-width: 641px) {
+  .card-back > div:not(.back-vocabulary) {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    align-items: baseline;
+  }
+  .card-back .section-label { margin: 0; }
+}
+
 @media (max-width: 640px) {
   .app-shell { width: min(100% - 20px, 960px); padding-top: 16px; }
   .topbar { align-items: center; }
   .topbar { flex-wrap: wrap; }
-  .topbar > div:first-child { width: calc(100% - 180px); }
+  .topbar > div:first-child { flex: 1; }
+  .eyebrow { display: none; }
+  /* Labels stay available to screen readers; the placeholder and options are self-explanatory. */
+  .study-controls-inline span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .study-controls-inline {
     order: 3;
     width: 100%;
     max-width: none;
     grid-template-columns: 1fr 120px;
   }
-  .header-actions { flex-direction: column; }
   .icon-button { padding: 7px 9px; font-size: 12px; }
   .study-controls { grid-template-columns: 1fr; }
-  .card { height: clamp(420px, calc(100vh - 200px), 620px); min-height: 420px; padding: 18px 12px; }
-  .card.is-revealed { height: clamp(420px, calc(100vh - 200px), 620px); }
-  .card-chinese { font-size: clamp(52px, 18vw, 80px); }
+  .card { padding: 14px 12px; }
+  .card-chinese { font-size: calc(clamp(52px, 18vw, 80px) * var(--fit, 1)); }
   .card-back {
     gap: 5px;
   }
-  .back-chinese { font-size: 28px; }
-  .card-pinyin-back { font-size: 15px; }
-  .meaning { font-size: 13px; line-height: 1.3; }
-  .section-label { margin-bottom: 1px; font-size: 10px; }
+  .back-chinese { font-size: calc(28px * var(--fit, 1)); }
+  .card-pinyin-back { font-size: calc(15px * var(--fit, 1)); }
+  .meaning { font-size: calc(13px * var(--fit, 1)); line-height: 1.3; }
+  .section-label { margin-bottom: 1px; font-size: calc(10px * var(--fit, 1)); }
   .example { padding: 2px 0; }
-  .example-chinese { font-size: 12px; line-height: 1.25; }
-  .example-pinyin, .example-japanese { font-size: 10px; line-height: 1.2; }
+  .example-chinese { font-size: calc(13px * var(--fit, 1)); line-height: 1.25; }
+  .example-pinyin, .example-japanese { font-size: calc(11px * var(--fit, 1)); line-height: 1.2; }
   .tap-hint { margin-top: auto; font-size: 12px; }
   .card-navigation { grid-template-columns: repeat(4, 1fr); }
   .nav-button { font-size: 13px; }

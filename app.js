@@ -11,10 +11,14 @@ const elements = {
   empty: document.querySelector("#empty-state"),
   chinese: document.querySelector("#card-chinese"),
   backChinese: document.querySelector("#card-back-chinese"),
+  partOfSpeech: document.querySelector("#card-part-of-speech"),
+  cardLevel: document.querySelector("#card-level"),
+  pinyinBlock: document.querySelector("#pinyin-block"),
   pinyin: document.querySelector("#card-pinyin"),
   frontExamplesBlock: document.querySelector("#front-examples-block"),
   frontExamples: document.querySelector("#front-examples"),
   back: document.querySelector("#card-back"),
+  meaningBlock: document.querySelector("#meaning-block"),
   meaning: document.querySelector("#card-meaning"),
   otherMeaningBlock: document.querySelector("#other-meaning-block"),
   otherMeaning: document.querySelector("#card-other-meaning"),
@@ -50,6 +54,7 @@ function loadState() {
 
 function saveState() {
   state.index = currentIndex;
+  state.card = filtered[currentIndex]?.chinese || "";
   state.level = elements.level.value;
   localStorage.setItem(STATE_KEY, JSON.stringify(state));
 }
@@ -62,6 +67,29 @@ function escapeHtml(value) {
   const span = document.createElement("span");
   span.textContent = value || "";
   return span.innerHTML;
+}
+
+function setOptionalText(block, target, value, prefix = "") {
+  block.hidden = !value;
+  target.textContent = value ? `${prefix}${value}` : "";
+}
+
+// Shrink the visible face's text until it fits, since cards have a fixed height and no scrollbar.
+function fitCard() {
+  const face = revealed ? elements.back : elements.cardFront;
+  const fits = (scale) => {
+    face.style.setProperty("--fit", scale);
+    return face.scrollHeight <= face.clientHeight;
+  };
+  if (elements.card.hidden || fits(1)) return;
+  let low = 0.2;
+  let high = 1;
+  for (let step = 0; step < 7; step += 1) {
+    const middle = (low + high) / 2;
+    if (fits(middle)) low = middle;
+    else high = middle;
+  }
+  fits(low);
 }
 
 function announce(message) {
@@ -148,6 +176,9 @@ function applyFilters() {
       item.example_pinyin,
       item.example_japanese,
       item.other_meanings,
+      item.other_meaning_examples,
+      item.other_meaning_example_pinyin,
+      item.other_meaning_example_japanese,
     ].join(" ").toLocaleLowerCase();
     return haystack.includes(query);
   });
@@ -164,10 +195,12 @@ function render() {
   elements.previous.disabled = !hasCards;
   elements.next.disabled = !hasCards;
   elements.reveal.disabled = !hasCards;
+  elements.known.disabled = !hasCards || !revealed;
+  const knownCount = vocabulary.filter((card) => getReviewState(card.chinese)?.knownCount > 0).length;
+  elements.progress.textContent = `習得 ${knownCount}`;
 
   if (!hasCards) {
     elements.position.textContent = "0 / 0";
-    elements.progress.textContent = "習得 0";
     elements.progressBar.style.width = "0%";
     return;
   }
@@ -177,26 +210,22 @@ function render() {
   const item = filtered[currentIndex];
 
   elements.position.textContent = `${currentIndex + 1} / ${filtered.length}`;
-  const knownCount = vocabulary.filter((card) => getReviewState(card.chinese)?.knownCount > 0).length;
-  elements.progress.textContent = `習得 ${knownCount}`;
   elements.progressBar.style.width = `${((currentIndex + 1) / filtered.length) * 100}%`;
 
   elements.chinese.textContent = item.chinese;
   elements.backChinese.textContent = item.chinese;
-  elements.pinyin.textContent = item.pinyin || "";
+  setOptionalText(elements.partOfSpeech, elements.partOfSpeech, item.part_of_speech, "品詞 ");
+  setOptionalText(elements.cardLevel, elements.cardLevel, item.hsk_level, "HSK ");
+  setOptionalText(elements.pinyinBlock, elements.pinyin, item.pinyin);
   elements.card.classList.toggle("is-revealed", revealed);
   elements.cardFront.hidden = revealed;
   const hasFrontExamples = Boolean(item.examples);
   elements.frontExamplesBlock.hidden = !hasFrontExamples;
   if (hasFrontExamples) renderFrontExamples(elements.frontExamples, item.examples);
   elements.back.hidden = !revealed;
-  elements.known.disabled = !revealed;
   elements.reveal.textContent = revealed ? "カードを隠す" : "答えを見る";
-  elements.meaning.textContent = item.japanese_meaning || "意味情報なし";
-
-  const hasOtherMeaning = Boolean(item.other_meanings);
-  elements.otherMeaningBlock.hidden = !hasOtherMeaning;
-  elements.otherMeaning.textContent = item.other_meanings;
+  setOptionalText(elements.meaningBlock, elements.meaning, item.japanese_meaning);
+  setOptionalText(elements.otherMeaningBlock, elements.otherMeaning, item.other_meanings);
 
   const hasExamples = Boolean(item.examples);
   elements.examplesBlock.hidden = !hasExamples;
@@ -212,6 +241,7 @@ function render() {
       item.other_meaning_example_japanese
     );
   }
+  fitCard();
   saveState();
 }
 
@@ -233,9 +263,12 @@ function setRating(rating) {
   const card = filtered[currentIndex];
   if (rating !== "known") return;
   const intervalDays = scheduleNextReview(card.chinese);
+  // Remove only this card so the study position and shuffled order are kept.
+  filtered.splice(currentIndex, 1);
+  revealed = false;
+  render();
   saveState();
   announce(`${card.chinese}: ${intervalDays}日後に再出題`);
-  applyFilters();
 }
 
 function shuffleCards() {
@@ -264,13 +297,17 @@ async function initialize() {
       throw new Error("カードデータが読み込めません");
     }
     vocabulary = window.CH_FLASHCARD_DATA.filter((item) => item.chinese);
+    // applyFilters() overwrites the saved position, so read it first.
+    const { card: savedCard, index: savedIndex } = state;
     populateLevels();
     applyFilters();
-    if (Number.isInteger(state.index) && state.index >= 0) {
-      currentIndex = Math.min(state.index, Math.max(0, filtered.length - 1));
-      revealed = false;
-      render();
+    const cardIndex = filtered.findIndex((item) => item.chinese === savedCard);
+    if (cardIndex >= 0) {
+      currentIndex = cardIndex;
+    } else if (Number.isInteger(savedIndex) && savedIndex >= 0) {
+      currentIndex = Math.min(savedIndex, Math.max(0, filtered.length - 1));
     }
+    render();
   } catch (error) {
     elements.empty.hidden = false;
     elements.card.hidden = true;
@@ -290,6 +327,8 @@ elements.card.addEventListener("click", (event) => {
 elements.shuffle.addEventListener("click", shuffleCards);
 elements.reset.addEventListener("click", resetProgress);
 elements.known.addEventListener("click", () => setRating("known"));
+
+window.addEventListener("resize", fitCard);
 
 document.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;

@@ -61,6 +61,10 @@ primary meaning or its example sentences.
 - Set a finite timeout and return a clear error if a source is unavailable.
 - Use a cache under `data/cache/` so repeat runs do not download unchanged files.
 - Preserve source URLs and license fields for future provenance review.
+- Rebuilding never deletes existing rows or enriched fields. New rows are added only
+  while the file holds fewer than `--limit` rows.
+- With `--enrich-only`, `--limit` restricts how many rows are enriched; the remaining
+  rows are kept unchanged. Without `--limit`, every row is enriched.
 
 ## Command-line interface
 
@@ -70,7 +74,7 @@ python scripts/collect_vocabulary.py --limit 5000 --enrich
 python scripts/collect_vocabulary.py --enrich-only --output data/chinese_vocabulary.csv
 ```
 
-Defaults to 5000 entries.
+Collection defaults to 5000 entries.
 
 Exit codes:
 
@@ -112,7 +116,9 @@ Provide a browser-based study interface for `data/chinese_vocabulary.csv`.
   3, 6, 12, 24, 48, and so on.
 - Show card position and learning progress.
 - Support keyboard shortcuts: Space to reveal, left/right to navigate, 3 to mark as known.
-- Preserve progress and the selected HSK filter after a browser reload.
+- Preserve progress, the current card, and the selected HSK filter after a browser reload.
+- Marking a card known keeps the study position and shuffled order.
+- Text is scaled down when needed so that both faces fit the fixed card height.
 - Work with no server-side backend and no build step.
 - The app must open directly through `file://` without fetching CSV or other HTTP resources.
 
