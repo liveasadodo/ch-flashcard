@@ -179,6 +179,93 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
   margin: calc(8px * var(--fit, 1)) 0;
   font-size: calc(clamp(16px, 3vw, 20px) * var(--fit, 1));
 }
+.front-question { display: flex; flex-direction: column; min-width: 0; }
+.has-writing { gap: 10px; }
+.writing {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.writing-tools { display: flex; gap: 6px; }
+.writing-tools input {
+  flex: 1;
+  min-width: 0;
+  font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+}
+.writing-tools button {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 4px 10px;
+  font-size: 13px;
+  touch-action: manipulation;
+}
+.writing-tools button:disabled { cursor: default; opacity: 0.45; }
+.sketch {
+  position: relative;
+  flex: 1;
+  min-height: 130px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  overflow: hidden;
+}
+.sketch.is-empty::before {
+  content: "ここに手書き";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  opacity: 0.7;
+}
+.sketch canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--ink);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* The question and the writing area sit side by side where the width allows it. */
+@media (min-width: 641px), (orientation: landscape) and (min-width: 480px) {
+  .card-front.has-writing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    gap: 10px 20px;
+  }
+  .has-writing .tap-hint { grid-column: 1 / -1; }
+}
+.front-meaning {
+  margin: 0;
+  font-size: calc(clamp(26px, 5vw, 40px) * var(--fit, 1));
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.front-example-japanese {
+  margin: 0 0 calc(14px * var(--fit, 1));
+  color: var(--muted);
+  font-size: calc(clamp(14px, 2.2vw, 16px) * var(--fit, 1));
+  line-height: 1.4;
+}
+.blank {
+  display: inline-block;
+  width: calc(var(--characters) * 1.2em);
+  height: 1em;
+  margin: 0 0.12em;
+  border-bottom: 2px solid var(--red);
+  vertical-align: -0.12em;
+}
 .tap-hint {
   margin: auto 0 0;
   color: var(--muted);
@@ -287,6 +374,18 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
 }
 .report-button.is-reported { color: var(--green); font-weight: 800; text-decoration: none; }
 
+.direction-button {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--panel);
+  color: var(--red-dark);
+  margin: -3px 0;
+  padding: 2px 10px;
+  font-weight: 800;
+  line-height: inherit;
+  white-space: nowrap;
+}
 .send-reports {
   position: relative;
   border: 0;
@@ -299,7 +398,7 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
   text-underline-offset: 3px;
 }
 /* Widens the touch area without adding height to the row. */
-.send-reports::after { content: ""; position: absolute; inset: -10px -12px; }
+.send-reports::after, .direction-button::after { content: ""; position: absolute; inset: -10px -12px; }
 
 .report-dialog {
   width: min(440px, calc(100% - 24px));
@@ -542,7 +641,8 @@ input:focus, select:focus, button:focus-visible, .card:focus-visible {
   .card-chinese { font-size: calc(clamp(60px, 20vw, 96px) * var(--fit, 1)); }
   .front-examples { margin-top: calc(20px * var(--fit, 1)); }
   .front-example { font-size: calc(clamp(22px, 6.2vw, 30px) * var(--fit, 1)); line-height: 1.4; }
-  .front-examples .section-label { font-size: calc(13px * var(--fit, 1)); }
+  .front-example-japanese { font-size: calc(clamp(15px, 4.2vw, 19px) * var(--fit, 1)); }
+  .front-examples .section-label, .front-meaning-block .section-label { font-size: calc(13px * var(--fit, 1)); }
 }
 
 /* Small upright phones: a single header row leaves the height for the card. */

@@ -7,10 +7,16 @@ const REPORT_TITLE = "[flashcard-report]";
 // GitHub rejects longer addresses; the remaining reports go into the next issue.
 const MAX_ISSUE_URL_LENGTH = 6000;
 
+const DIRECTIONS = {
+  "zh-ja": { short: "中 → 日", label: "中国語 → 意味" },
+  "ja-zh": { short: "日 → 中", label: "意味 → 中国語" },
+};
+
 const elements = {
   search: document.querySelector("#search-input-inline"),
   level: document.querySelector("#level-select-inline"),
   position: document.querySelector("#position-label"),
+  direction: document.querySelector("#direction-button"),
   progress: document.querySelector("#progress-label"),
   progressBar: document.querySelector("#progress-bar"),
   card: document.querySelector("#card"),
@@ -23,8 +29,16 @@ const elements = {
   pinyinBlock: document.querySelector("#pinyin-block"),
   pinyin: document.querySelector("#card-pinyin"),
   speakWord: document.querySelector("#speak-word"),
+  frontMeaningBlock: document.querySelector("#front-meaning-block"),
+  frontMeaning: document.querySelector("#front-meaning"),
   frontExamplesBlock: document.querySelector("#front-examples-block"),
   frontExamples: document.querySelector("#front-examples"),
+  writing: document.querySelector("#writing"),
+  writingText: document.querySelector("#writing-text"),
+  sketch: document.querySelector("#sketch"),
+  sketchCanvas: document.querySelector("#sketch-canvas"),
+  sketchUndo: document.querySelector("#sketch-undo"),
+  sketchClear: document.querySelector("#sketch-clear"),
   back: document.querySelector("#card-back"),
   meaningBlock: document.querySelector("#meaning-block"),
   meaning: document.querySelector("#card-meaning"),
@@ -64,6 +78,13 @@ let reports = loadReports();
 let editedReport = null;
 let openedReports = [];
 
+// Strokes are kept as points so that the drawing survives a change of the canvas size.
+// Their coordinates belong to a canvas of the stored width and height.
+let sketch = { strokes: [], width: 0, height: 0 };
+let activeStroke = null;
+let writingCard = "";
+let pressedInWriting = false;
+
 const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 // Kept in a variable because some browsers drop events of a garbage-collected utterance.
 let currentSpeech = null;
@@ -79,9 +100,23 @@ function loadState() {
   }
 }
 
+function isReverse() {
+  return state.direction === "ja-zh";
+}
+
+// Each direction has its own ratings and position. Chinese to Japanese keeps using the
+// top level of the state, where progress was saved before the other direction existed.
+function getProgress() {
+  if (!isReverse()) return state;
+  if (!state.reverse) state.reverse = {};
+  if (!state.reverse.ratings) state.reverse.ratings = {};
+  return state.reverse;
+}
+
 function saveState() {
-  state.index = currentIndex;
-  state.card = filtered[currentIndex]?.chinese || "";
+  const progress = getProgress();
+  progress.index = currentIndex;
+  progress.card = filtered[currentIndex]?.chinese || "";
   state.level = elements.level.value;
   localStorage.setItem(STATE_KEY, JSON.stringify(state));
 }
@@ -226,6 +261,95 @@ function fitCard() {
   fits(low);
 }
 
+function getSketchScale() {
+  const { clientWidth, clientHeight } = elements.sketchCanvas;
+  if (!sketch.strokes.length) {
+    sketch.width = clientWidth;
+    sketch.height = clientHeight;
+  }
+  return Math.min(clientWidth / sketch.width, clientHeight / sketch.height);
+}
+
+function drawSketch() {
+  const canvas = elements.sketchCanvas;
+  elements.sketch.classList.toggle("is-empty", !sketch.strokes.length);
+  elements.sketchUndo.disabled = !sketch.strokes.length;
+  elements.sketchClear.disabled = !sketch.strokes.length;
+  // The canvas has no size while the answer is shown.
+  if (!canvas.clientWidth || !canvas.clientHeight) return;
+  const ratio = window.devicePixelRatio || 1;
+  const width = Math.round(canvas.clientWidth * ratio);
+  const height = Math.round(canvas.clientHeight * ratio);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+
+  const context = canvas.getContext("2d");
+  const scale = getSketchScale() * ratio;
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, width, height);
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+  context.lineWidth = 5;
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.strokeStyle = getComputedStyle(canvas).color;
+  sketch.strokes.forEach(({ points }) => {
+    context.beginPath();
+    context.moveTo(points[0].x, points[0].y);
+    // Starting with the first point again turns a single tap into a dot.
+    points.forEach(({ x, y }) => context.lineTo(x, y));
+    context.stroke();
+  });
+}
+
+function getSketchPoint(event) {
+  const bounds = elements.sketchCanvas.getBoundingClientRect();
+  const scale = getSketchScale();
+  return { x: (event.clientX - bounds.left) / scale, y: (event.clientY - bounds.top) / scale };
+}
+
+function startStroke(event) {
+  if (activeStroke || event.button !== 0) return;
+  // Close the on-screen keyboard and give the keyboard shortcuts back.
+  elements.writingText.blur();
+  elements.sketchCanvas.setPointerCapture(event.pointerId);
+  activeStroke = { pointerId: event.pointerId, points: [getSketchPoint(event)] };
+  sketch.strokes.push(activeStroke);
+  drawSketch();
+}
+
+function extendStroke(event) {
+  if (activeStroke?.pointerId !== event.pointerId) return;
+  activeStroke.points.push(getSketchPoint(event));
+  drawSketch();
+}
+
+function endStroke(event) {
+  if (activeStroke?.pointerId === event.pointerId) activeStroke = null;
+}
+
+function undoStroke() {
+  activeStroke = null;
+  sketch.strokes.pop();
+  drawSketch();
+}
+
+function clearSketch() {
+  activeStroke = null;
+  sketch.strokes = [];
+  drawSketch();
+}
+
+// What was written stays while the same card is flipped, and is cleared for the next card.
+function renderWriting(chinese) {
+  elements.writing.hidden = !isReverse();
+  elements.cardFront.classList.toggle("has-writing", isReverse());
+  const card = `${isReverse()}:${chinese}`;
+  if (card === writingCard) return;
+  writingCard = card;
+  elements.writingText.value = "";
+  clearSketch();
+}
+
 function announce(message) {
   elements.status.textContent = message;
   elements.status.classList.add("visible");
@@ -306,13 +430,38 @@ function renderExamples(container, chineseValues, pinyinValues, japaneseValues) 
   });
 }
 
-function renderFrontExamples(container, chineseValues) {
+// Replace every occurrence of the word with an underline as wide as the word.
+function appendWithBlanks(target, sentence, word) {
+  sentence.split(word).forEach((part, index) => {
+    if (index > 0) {
+      const blank = document.createElement("span");
+      blank.className = "blank";
+      blank.style.setProperty("--characters", [...word].length);
+      blank.setAttribute("role", "img");
+      blank.setAttribute("aria-label", "空欄");
+      target.append(blank);
+    }
+    target.append(part);
+  });
+}
+
+function renderFrontExamples(container, item) {
+  const japanese = splitField(item.example_japanese);
   container.replaceChildren();
-  splitField(chineseValues).forEach((sentence) => {
-    const item = document.createElement("p");
-    item.className = "front-example";
-    item.textContent = sentence;
-    container.append(item);
+  splitField(item.examples).forEach((sentence, index) => {
+    const example = document.createElement("p");
+    example.className = "front-example";
+    container.append(example);
+    if (!isReverse()) {
+      example.textContent = sentence;
+      return;
+    }
+    appendWithBlanks(example, sentence, item.chinese);
+    if (!japanese[index]) return;
+    const translation = document.createElement("p");
+    translation.className = "front-example-japanese";
+    translation.textContent = japanese[index];
+    container.append(translation);
   });
 }
 
@@ -331,7 +480,7 @@ function populateLevels() {
 }
 
 function getReviewState(chinese) {
-  const review = state.ratings[chinese];
+  const review = getProgress().ratings[chinese];
   if (!review) return null;
   if (typeof review === "string") {
     return { knownCount: review === "known" ? 1 : 0, nextReviewAt: 0 };
@@ -345,7 +494,7 @@ function scheduleNextReview(chinese) {
   const knownCount = Math.max(1, (previous?.knownCount || 0) + 1);
   const intervalDays = 3 * (2 ** (knownCount - 1));
   const nextReviewAt = Date.now() + intervalDays * 24 * 60 * 60 * 1000;
-  state.ratings[chinese] = { knownCount, nextReviewAt };
+  getProgress().ratings[chinese] = { knownCount, nextReviewAt };
   return intervalDays;
 }
 
@@ -355,6 +504,7 @@ function applyFilters() {
   const now = Date.now();
   filtered = vocabulary.filter((item) => {
     if (level && item.hsk_level !== level) return false;
+    if (isReverse() && !item.japanese_meaning) return false;
     const review = getReviewState(item.chinese);
     if (review && review.nextReviewAt > now) return false;
     if (!query) return true;
@@ -378,8 +528,31 @@ function applyFilters() {
   render();
 }
 
+// applyFilters() overwrites the saved position, so read it first.
+function applyFiltersAtSavedPosition() {
+  const { card, index } = getProgress();
+  applyFilters();
+  const cardIndex = filtered.findIndex((item) => item.chinese === card);
+  if (cardIndex >= 0) {
+    currentIndex = cardIndex;
+  } else if (Number.isInteger(index) && index >= 0) {
+    currentIndex = Math.min(index, Math.max(0, filtered.length - 1));
+  }
+  render();
+}
+
+function toggleDirection() {
+  saveState();
+  state.direction = isReverse() ? "zh-ja" : "ja-zh";
+  applyFiltersAtSavedPosition();
+  announce(DIRECTIONS[state.direction].label);
+}
+
 function render() {
   stopSpeech();
+  const direction = DIRECTIONS[isReverse() ? "ja-zh" : "zh-ja"];
+  elements.direction.textContent = `${direction.short} ⇄`;
+  elements.direction.setAttribute("aria-label", `出題方向を切り替え（現在: ${direction.label}）`);
   const hasCards = filtered.length > 0;
   elements.empty.hidden = hasCards;
   elements.card.hidden = !hasCards;
@@ -405,7 +578,10 @@ function render() {
   elements.position.textContent = `${currentIndex + 1} / ${filtered.length}`;
   elements.progressBar.style.width = `${((currentIndex + 1) / filtered.length) * 100}%`;
 
-  elements.chinese.textContent = item.chinese;
+  renderWriting(item.chinese);
+  elements.chinese.hidden = isReverse();
+  elements.chinese.textContent = isReverse() ? "" : item.chinese;
+  setOptionalText(elements.frontMeaningBlock, elements.frontMeaning, isReverse() ? item.japanese_meaning : "");
   elements.backChinese.textContent = item.chinese;
   setOptionalText(elements.partOfSpeech, elements.partOfSpeech, item.part_of_speech, "品詞 ");
   setOptionalText(elements.cardLevel, elements.cardLevel, item.hsk_level, "HSK ");
@@ -416,7 +592,7 @@ function render() {
   elements.cardFront.hidden = revealed;
   const hasFrontExamples = Boolean(item.examples);
   elements.frontExamplesBlock.hidden = !hasFrontExamples;
-  if (hasFrontExamples) renderFrontExamples(elements.frontExamples, item.examples);
+  if (hasFrontExamples) renderFrontExamples(elements.frontExamples, item);
   elements.back.hidden = !revealed;
   elements.reveal.textContent = revealed ? "カードを隠す" : "答えを見る";
   setOptionalText(elements.meaningBlock, elements.meaning, item.japanese_meaning);
@@ -479,8 +655,9 @@ function shuffleCards() {
 }
 
 function resetProgress() {
-  if (!window.confirm("すべての学習状態をリセットしますか？")) return;
-  state.ratings = {};
+  const { label } = DIRECTIONS[isReverse() ? "ja-zh" : "zh-ja"];
+  if (!window.confirm(`「${label}」の学習状態をすべてリセットしますか？`)) return;
+  getProgress().ratings = {};
   saveState();
   applyFilters();
   announce("学習状態をリセットしました");
@@ -492,18 +669,9 @@ async function initialize() {
       throw new Error("カードデータが読み込めません");
     }
     vocabulary = window.CH_FLASHCARD_DATA.filter((item) => item.chinese);
-    // applyFilters() overwrites the saved position, so read it first.
-    const { card: savedCard, index: savedIndex } = state;
     dropResolvedReports();
     populateLevels();
-    applyFilters();
-    const cardIndex = filtered.findIndex((item) => item.chinese === savedCard);
-    if (cardIndex >= 0) {
-      currentIndex = cardIndex;
-    } else if (Number.isInteger(savedIndex) && savedIndex >= 0) {
-      currentIndex = Math.min(savedIndex, Math.max(0, filtered.length - 1));
-    }
-    render();
+    applyFiltersAtSavedPosition();
   } catch (error) {
     elements.empty.hidden = false;
     elements.card.hidden = true;
@@ -517,9 +685,22 @@ elements.level.addEventListener("change", applyFilters);
 elements.previous.addEventListener("click", () => move(-1));
 elements.next.addEventListener("click", () => move(1));
 elements.reveal.addEventListener("click", reveal);
-elements.card.addEventListener("click", (event) => {
-  if (!event.target.closest("button")) reveal();
+// A drag that starts in the writing area can end outside it, so remember where it started.
+elements.card.addEventListener("pointerdown", (event) => {
+  pressedInWriting = Boolean(event.target.closest(".writing"));
 });
+elements.card.addEventListener("click", (event) => {
+  if (!pressedInWriting && !event.target.closest("button, .writing")) reveal();
+});
+elements.sketchCanvas.addEventListener("pointerdown", startStroke);
+elements.sketchCanvas.addEventListener("pointermove", extendStroke);
+["pointerup", "pointercancel", "lostpointercapture"].forEach((type) => {
+  elements.sketchCanvas.addEventListener(type, endStroke);
+});
+elements.sketchUndo.addEventListener("click", undoStroke);
+elements.sketchClear.addEventListener("click", clearSketch);
+new ResizeObserver(drawSketch).observe(elements.sketchCanvas);
+elements.direction.addEventListener("click", toggleDirection);
 elements.shuffle.addEventListener("click", shuffleCards);
 elements.reset.addEventListener("click", resetProgress);
 elements.known.addEventListener("click", () => setRating("known"));

@@ -83,6 +83,11 @@ Open `index.html` directly in a browser. The app is fully static and does not
 need a server or network connection. It loads the generated
 `app-data.js` file and stores learning ratings in browser `localStorage`.
 
+Press 中 → 日 above the card to switch between Chinese → Japanese and Japanese → Chinese.
+The Japanese → Chinese question shows the meaning and the examples with the word replaced by
+an underline. Its text box and canvas are for practising the answer by typing or by hand; what you
+write is not checked or saved. Learning progress is kept separately for each direction.
+
 Audio buttons on the answer side use the browser's speech synthesis, so a
 Mandarin (zh-CN) voice must be available on the device or in the browser.
 

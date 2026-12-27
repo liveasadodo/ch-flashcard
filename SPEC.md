@@ -124,8 +124,19 @@ Provide a browser-based study interface for `data/chinese_vocabulary.csv`.
 
 - Load all CSV rows at startup and ignore rows with no `chinese` value.
 - Show one vocabulary card at a time.
-- Card front: Simplified Chinese vocabulary and Chinese example sentences only.
-- Card front must not show pinyin, Japanese meaning, HSK level, or Japanese translations.
+- Study in either direction: Chinese to Japanese (default) or Japanese to Chinese. A button
+  switches between them, and the choice is kept after a browser reload.
+- Chinese to Japanese front: Simplified Chinese vocabulary and Chinese example sentences only.
+  It must not show pinyin, Japanese meaning, HSK level, or Japanese translations.
+- Japanese to Chinese front: Japanese meaning, and each Chinese example with its Japanese
+  translation. Every occurrence of the vocabulary in an example is replaced by an underline
+  as wide as the word. It must not show the vocabulary, pinyin, or HSK level.
+- Japanese to Chinese front also has a text box and a canvas for writing the answer by keyboard
+  or by hand. The app neither checks nor saves what is written. It stays while the same card is
+  flipped and is cleared when the card changes.
+- The card back is the same in both directions.
+- Each direction has its own known ratings, review intervals, and position. Reset clears only
+  the ratings of the current direction.
 - Card back: pinyin, Japanese meaning, part of speech, HSK level, and primary examples.
 - Card back primary examples include Chinese text, pinyin, and Japanese translation.
 - Every primary example shown on the front must also be shown on the back.
