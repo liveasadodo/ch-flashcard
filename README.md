@@ -83,6 +83,10 @@ Open `index.html` directly in a browser. The app is fully static and does not
 need a server or network connection. It loads the generated
 `app-data.js` file and stores learning ratings in browser `localStorage`.
 
+The app starts with the 50 words used most in conversation and on social media. Each word you
+mark as 覚えた for the first time adds the next most frequent word. Search and the HSK filter only
+cover the words added so far.
+
 Press 中 → 日 above the card to switch between Chinese → Japanese and Japanese → Chinese.
 The Japanese → Chinese question shows the meaning and the examples with the word replaced by
 an underline. Its text box and canvas are for practising the answer by typing or by hand; what you

@@ -7,6 +7,9 @@ const REPORT_TITLE = "[flashcard-report]";
 // GitHub rejects longer addresses; the remaining reports go into the next issue.
 const MAX_ISSUE_URL_LENGTH = 6000;
 
+// How many words that are not yet known are in the deck at any time.
+const UNLEARNED_WORDS = 50;
+
 const DIRECTIONS = {
   "zh-ja": { short: "中 → 日", label: "中国語 → 意味" },
   "ja-zh": { short: "日 → 中", label: "意味 → 中国語" },
@@ -498,13 +501,35 @@ function scheduleNextReview(chinese) {
   return intervalDays;
 }
 
-function applyFilters() {
+function isKnown(chinese) {
+  return getReviewState(chinese)?.knownCount > 0;
+}
+
+function sortByFrequency(items) {
+  const rank = (item) => Number(item.frequency_rank) || Infinity;
+  // Words without a rank go last. Subtracting two infinities would give NaN.
+  return items.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
+}
+
+// The deck holds every known word and the most frequent words that are not known yet, so it
+// starts with 50 words and grows by one with each newly known word. Words marked known before
+// the deck was limited stay in it, however rare they are.
+function getDeck() {
+  let unlearned = 0;
+  return vocabulary.filter((item) => {
+    if (isReverse() && !item.japanese_meaning) return false;
+    if (isKnown(item.chinese)) return true;
+    unlearned += 1;
+    return unlearned <= UNLEARNED_WORDS;
+  });
+}
+
+function filterCards(items) {
   const query = elements.search.value.trim().toLocaleLowerCase();
   const level = elements.level.value;
   const now = Date.now();
-  filtered = vocabulary.filter((item) => {
+  return items.filter((item) => {
     if (level && item.hsk_level !== level) return false;
-    if (isReverse() && !item.japanese_meaning) return false;
     const review = getReviewState(item.chinese);
     if (review && review.nextReviewAt > now) return false;
     if (!query) return true;
@@ -522,6 +547,10 @@ function applyFilters() {
     ].join(" ").toLocaleLowerCase();
     return haystack.includes(query);
   });
+}
+
+function applyFilters() {
+  filtered = filterCards(getDeck());
   currentIndex = 0;
   revealed = false;
   saveState();
@@ -560,7 +589,7 @@ function render() {
   elements.next.disabled = !hasCards;
   elements.reveal.disabled = !hasCards;
   elements.known.disabled = !hasCards || !revealed;
-  const knownCount = vocabulary.filter((card) => getReviewState(card.chinese)?.knownCount > 0).length;
+  const knownCount = vocabulary.filter((card) => isKnown(card.chinese)).length;
   elements.progress.textContent = `習得 ${knownCount}`;
 
   renderReportState();
@@ -633,22 +662,32 @@ function setRating(rating) {
   if (!filtered.length) return;
   const card = filtered[currentIndex];
   if (rating !== "known") return;
+  const previousDeck = new Set(getDeck());
   const intervalDays = scheduleNextReview(card.chinese);
-  // Remove only this card so the study position and shuffled order are kept.
+  // Without a new word, remove only this card so the study position and order are kept.
   filtered.splice(currentIndex, 1);
+  const added = filterCards(getDeck().filter((item) => !previousDeck.has(item)));
+  if (added.length) {
+    filtered.push(...added);
+    shuffleFiltered();
+  }
   revealed = false;
   render();
   saveState();
   announce(`${card.chinese}: ${intervalDays}日後に再出題`);
 }
 
-function shuffleCards() {
-  if (filtered.length < 2) return;
+function shuffleFiltered() {
   for (let index = filtered.length - 1; index > 0; index -= 1) {
     const swapIndex = Math.floor(Math.random() * (index + 1));
     [filtered[index], filtered[swapIndex]] = [filtered[swapIndex], filtered[index]];
   }
   currentIndex = 0;
+}
+
+function shuffleCards() {
+  if (filtered.length < 2) return;
+  shuffleFiltered();
   revealed = false;
   render();
   announce("カードをシャッフルしました");
@@ -668,7 +707,7 @@ async function initialize() {
     if (!Array.isArray(window.CH_FLASHCARD_DATA)) {
       throw new Error("カードデータが読み込めません");
     }
-    vocabulary = window.CH_FLASHCARD_DATA.filter((item) => item.chinese);
+    vocabulary = sortByFrequency(window.CH_FLASHCARD_DATA.filter((item) => item.chinese));
     dropResolvedReports();
     populateLevels();
     applyFiltersAtSavedPosition();

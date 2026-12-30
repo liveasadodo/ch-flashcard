@@ -124,6 +124,12 @@ Provide a browser-based study interface for `data/chinese_vocabulary.csv`.
 
 - Load all CSV rows at startup and ignore rows with no `chinese` value.
 - Show one vocabulary card at a time.
+- Start with only the 50 most frequent words, in order of `frequency_rank`. Each time the known
+  count rises by one, add the next most frequent word, shuffle the cards, and continue from the
+  first one. Rating a known word again in a review does not raise the count, so it adds nothing.
+- The deck is therefore every known word plus the 50 most frequent words not yet known. Words
+  already known when this limit was introduced stay in the deck.
+- Search and the HSK filter only cover words in the deck.
 - Study in either direction: Chinese to Japanese (default) or Japanese to Chinese. A button
   switches between them, and the choice is kept after a browser reload.
 - Chinese to Japanese front: Simplified Chinese vocabulary and Chinese example sentences only.
@@ -135,8 +141,8 @@ Provide a browser-based study interface for `data/chinese_vocabulary.csv`.
   or by hand. The app neither checks nor saves what is written. It stays while the same card is
   flipped and is cleared when the card changes.
 - The card back is the same in both directions.
-- Each direction has its own known ratings, review intervals, and position. Reset clears only
-  the ratings of the current direction.
+- Each direction has its own known ratings, review intervals, position, and deck. Reset clears
+  only the ratings of the current direction, which returns its deck to 50 words.
 - Card back: pinyin, Japanese meaning, part of speech, HSK level, and primary examples.
 - Card back primary examples include Chinese text, pinyin, and Japanese translation.
 - Every primary example shown on the front must also be shown on the back.
@@ -172,7 +178,7 @@ Provide a browser-based study interface for `data/chinese_vocabulary.csv`.
 - Show card position and learning progress.
 - Support keyboard shortcuts: Space to reveal, left/right to navigate, 3 to mark as known.
 - Preserve progress, the current card, and the selected HSK filter after a browser reload.
-- Marking a card known keeps the study position and shuffled order.
+- Marking a card known keeps the study position and order when it adds no word to the cards.
 - Text is scaled down when needed so that both faces fit the fixed card height.
 - Work with no server-side backend and no build step.
 - The app must open directly through `file://` without fetching CSV or other HTTP resources.
